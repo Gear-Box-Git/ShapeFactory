@@ -19,7 +19,8 @@ export class Hands {
   get busy() { return !!this.welding; }
 
   move(x, y) {
-    this.x = x; this.y = y;
+    if (x === this.x && y === this.y && !this.fresh) return;
+    this.fresh = false; this.x = x; this.y = y;
     const b = this.bench;
     if (this.drag && Math.hypot(x - this.drag.x, y - this.drag.y) > 0.25) this.drag.moved = true;
     if (b.held) b.moveHeld(x, y);
@@ -57,7 +58,7 @@ export class Hands {
   }
 
   stamp(mould) {
-    if (this.locked || this.welding || !this.active || !this.moulds.includes(mould)) { this.emit('nope'); return; }
+    if (this.locked || this.welding || !this.active || !this.moulds.includes(mould)) { this.emit('nope', { why: this.active && !this.moulds.includes(mould) ? 'That mould is broken' : '' }); return; }
     this.endDrag();
     this.tool = 'hand'; this.last = this.moulds.indexOf(mould);
     this.bench.stamp(mould, this.x, this.y);
@@ -79,7 +80,7 @@ export class Hands {
     else if (this.tool === 'cut') this.drag.cut = true;
     else if (this.tool === 'weld') {
       const j = b.joint(this.x, this.y);
-      if (j) { this.welding = { ...j, t: 0 }; this.emit('weld', j); } else this.emit('nope');
+      if (j) { this.welding = { ...j, t: 0 }; this.emit('weld', j); } else this.emit('nope', { why: 'Nothing touches here' });
     }
     this.look();
   }
@@ -99,21 +100,22 @@ export class Hands {
     else if (this.hover) this.bench.turn(d, this.hover);
   }
   undo() { if (this.locked || this.welding || !this.active) return; this.endDrag(); this.bench.undo(); this.look(); }
-  bin() { if (this.locked || this.welding || !this.active) return; this.bench.bin(this.bench.held || this.hover || undefined); this.look(); }
+  bin() { if (this.locked || this.welding || !this.active) return; this.endDrag(); this.bench.bin(this.bench.held || this.hover || undefined); this.look(); }
 
   update(dt) {
+    if (this.bench.live && !this.locked) this.look(); // live pieces move on their own
     const w = this.welding;
     if (!w) return;
     w.t += dt;
-    if (this.bench.live) { const j = this.bench.groups.includes(w.a) && this.bench.groups.includes(w.b) && this.bench.touching(w.a, w.b); if (!j) { this.welding = null; this.emit('nope'); this.emit('weldoff'); return; } }
+    if (this.bench.live) { const j = this.bench.groups.includes(w.a) && this.bench.groups.includes(w.b) && this.bench.touching(w.a, w.b); if (!j) { this.welding = null; this.emit('nope', { why: 'They came apart' }); this.emit('weldoff'); return; } }
     if (w.t >= WELD_TIME) { this.welding = null; this.emit('weldoff'); this.bench.weld(w.a, w.b); this.look(); }
   }
-  /** Pull the lever. Anything still in hand goes back where it came from. */
+  /** Pull the lever. Anything still in hand is put down first. */
   lock() {
     if (this.locked || !this.active) return false;
     this.endDrag();
     if (this.welding) { this.welding = null; this.emit('weldoff'); }
-    if (this.bench.held) this.bench.cancelHold(true);
+    if (this.bench.held && !this.bench.place()) this.bench.cancelHold(true);
     this.locked = true; this.hover = null; this.joint = null;
     return true;
   }

@@ -40,7 +40,7 @@ export class Lane {
       if (p.round && p.mould !== 'ring') body.createFixture({ ...fix, density: p.mass / (Math.PI * p.round.r ** 2), shape: Circle(Vec2(p.round.x, p.round.y), p.round.r) });
       else for (const q of p.polys) if (area(q) > 0.0012) body.createFixture({ ...fix, shape: Polygon(q.map(V)) });
     }
-    body.weak = weakSpot(g);
+    body.weak = weakSpots(g);
     this.bodies.set(g, body);
     this.groups.push(g);
     this.lastAdd = this.t;
@@ -53,7 +53,8 @@ export class Lane {
     this.bodies.delete(g);
     this.groups.splice(this.groups.indexOf(g), 1);
   }
-  release(groups) { for (const g of groups) this.add(g); }
+  /** Always in the same order, so identical builds behave identically. */
+  release(groups) { for (const g of [...groups].sort((a, b) => a.x - b.x || a.y - b.y)) this.add(g); }
 
   actor(kind, props = {}) {
     const a = { kind, x: 0, y: 0, a: 0, ...props };
@@ -112,21 +113,24 @@ export class Lane {
   strain() {
     let snap = null;
     for (const [g, b] of this.bodies) {
-      const w = b.weak;
-      if (!w) continue;
-      const c = b.getWorldPoint(Vec2(w.x, w.y)), d = b.getWorldVector(Vec2(w.dx, w.dy));
-      let M1 = 0, M2 = 0, P1 = 0, P2 = 0;
-      for (const [x, y, fx, fy] of b.loads || []) {
-        const rx = x - c.x, ry = y - c.y, along = rx * d.x + ry * d.y;
-        const m = rx * fy - ry * fx, push = -(fx * d.x + fy * d.y);
-        if (along > 0) { M1 += m; P1 += push; } else { M2 += m; P2 -= push; }
+      if (!b.weak) continue;
+      let load = 0, spot = null;
+      for (const w of b.weak) {
+        const c = b.getWorldPoint(Vec2(w.x, w.y)), d = b.getWorldVector(Vec2(w.dx, w.dy));
+        let M1 = 0, M2 = 0, P1 = 0, P2 = 0;
+        for (const [x, y, fx, fy] of b.loads || []) {
+          const rx = x - c.x, ry = y - c.y, along = rx * d.x + ry * d.y;
+          const m = rx * fy - ry * fx, push = -(fx * d.x + fy * d.y);
+          if (along > 0) { M1 += m; P1 += push; } else { M2 += m; P2 -= push; }
+        }
+        // bending here, as felt from both ends; the smaller ignores plain acceleration
+        const bend = M1 * M2 < 0 ? Math.min(Math.abs(M1), Math.abs(M2)) : 0;
+        const squeeze = Math.max(0, Math.min(P1, P2));
+        const l = Math.max(bend / w.bend, squeeze / w.buckle);
+        if (l > load) { load = l; spot = [c, d]; }
       }
-      // bending at the middle, as felt from both ends; the smaller ignores plain acceleration
-      const bend = M1 * M2 < 0 ? Math.min(Math.abs(M1), Math.abs(M2)) : 0;
-      const squeeze = Math.max(0, Math.min(P1, P2));
-      const load = Math.max(bend / w.bend, squeeze / w.buckle);
       g.strain = (g.strain || 0) * 0.93 + load * 0.07;
-      if (g.strain > 1 && !snap) snap = [g, b, c, d];
+      if (g.strain > 1 && !snap && spot) snap = [g, b, ...spot];
     }
     if (snap) this.snapInTwo(...snap);
   }
@@ -182,34 +186,35 @@ const sync = (a, b) => { const p = b.getPosition(); a.x = p.x; a.y = p.y; a.a = 
 const circlePts = (s) => Array.from({ length: 16 }, (_, i) => ({ x: s.m_p.x + Math.cos(i * Math.PI / 8) * s.m_radius, y: s.m_p.y + Math.sin(i * Math.PI / 8) * s.m_radius }));
 export function* fixtures(b) { for (let f = b.getFixtureList(); f; f = f.getNext()) yield f; }
 
-/** The middle of a long shape, and how much bending and squeezing it can take there. */
-export function weakSpot(g) {
+/** Places along a long shape where it could snap, and how much bending and squeezing each takes. */
+export function weakSpots(g) {
   const polys = localPolys(g);
   let best = null;
   for (const ang of [0, Math.PI / 4, Math.PI / 2, 3 * Math.PI / 4]) {
     const c = Math.cos(ang), s = Math.sin(ang);
     const b = bounds(polys.map((p) => p.map(([x, y]) => [c * x + s * y, -s * x + c * y])));
-    const r = b.w / b.h;
-    if (!best || r > best.r) best = { r, b, c, s };
+    if (!best || b.w > best.b.w + 0.05) best = { b, c, s };
   }
-  if (best.r < 2) return null;
-  const { b, c, s } = best;
-  const mid = (b.x0 + b.x1) / 2;
-  // thickness of material at the cut, front to back included
-  let lo = 1e9, hi = -1e9, solid = 0, depth = 0;
-  for (const p of g.pieces) {
-    const z = p.mass / (totalArea(p.polys) || 1) / DENSITY[p.mould];
-    for (const q of p.polys) {
-      const slab = clip(clip(q, c, s, mid + 0.02) || [], -c, -s, -(mid - 0.02));
-      if (!slab) continue;
-      const v = slab.map(([x, y]) => -s * x + c * y), a = Math.min(...v), e = Math.max(...v);
-      lo = Math.min(lo, a); hi = Math.max(hi, e); solid += e - a; depth += (e - a) * z;
+  const { b, c, s } = best, out = [];
+  for (const f of [0.3, 0.4, 0.5, 0.6, 0.7]) {
+    const mid = b.x0 + b.w * f;
+    // thickness of material at this cut, front to back included
+    let lo = 1e9, hi = -1e9, solid = 0, depth = 0;
+    for (const p of g.pieces) {
+      const z = p.mass / (totalArea(p.polys) || 1) / DENSITY[p.mould];
+      for (const q of p.polys) {
+        const slab = clip(clip(q, c, s, mid + 0.02) || [], -c, -s, -(mid - 0.02));
+        if (!slab) continue;
+        const v = slab.map(([x, y]) => -s * x + c * y), a = Math.min(...v), e = Math.max(...v);
+        lo = Math.min(lo, a); hi = Math.max(hi, e); solid += e - a; depth += (e - a) * z;
+      }
     }
+    const t = hi - lo;
+    if (t <= 0 || b.w / t < 2.2) continue; // stubby here: it will not snap
+    depth /= solid || 1;
+    const m = (lo + hi) / 2, fill = Math.min(1, solid / t);
+    out.push({ x: c * mid - s * m, y: s * mid + c * m, dx: c, dy: s, bend: TOUGHNESS * t * t * depth * fill, buckle: BUCKLE * t ** 3 * depth / b.w ** 2, t });
   }
-  if (hi <= lo) return null;
-  depth /= solid || 1;
-  const t = hi - lo, m = (lo + hi) / 2;
-  const fill = Math.min(1, solid / t);
-  return { x: c * mid - s * m, y: s * mid + c * m, dx: c, dy: s, bend: TOUGHNESS * t * t * depth * fill, buckle: BUCKLE * t ** 3 * depth / b.w ** 2, t };
+  return out.length ? out : null;
 }
 const DENSITY = { cube: 1, ball: 0.804, drum: 0.89, wedge: 1, cone: 0.63, ring: 0.52 };

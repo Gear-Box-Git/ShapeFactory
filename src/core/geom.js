@@ -69,12 +69,18 @@ export function separation(A, B) {
   return best;
 }
 
+const box = (p) => { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (const v of p) { if (v[0] < a) a = v[0]; if (v[0] > c) c = v[0]; if (v[1] < b) b = v[1]; if (v[1] > d) d = v[1]; } return [a, b, c, d]; };
 export function setSeparation(As, Bs, stopBelow = -1e9) {
   let m = 1e9;
-  for (const a of As) for (const b of Bs) {
+  const boxes = Bs.map(box);
+  for (const a of As) { const A = box(a); for (let i = 0; i < Bs.length; i++) {
+    const b = Bs[i], B = boxes[i];
+    // boxes this far apart cannot beat the best so far, so skip the exact test
+    const gap = Math.max(A[0] - B[2], B[0] - A[2], A[1] - B[3], B[1] - A[3]);
+    if (gap > 0 && (gap >= m || gap > 0.3)) { if (gap < m) m = gap; continue; }
     const s = separation(a, b);
     if (s < m) { m = s; if (m < stopBelow) return m; }
-  }
+  } }
   return m;
 }
 

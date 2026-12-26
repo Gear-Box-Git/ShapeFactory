@@ -14,7 +14,7 @@ function truck(lane, x) {
   const body = lane.box(x, ROAD + 0.72, 1.36, 0.34, 2.2, { friction: 0.3 });
   body.createFixture({ shape: Box(0.42, 0.24, Vec2(-0.22, 0.38), 0), density: 1.4, friction: 0.5 });
   body.createFixture({ shape: Box(0.2, 0.22, Vec2(0.46, 0.34), 0), density: 0.8, friction: 0.5 });
-  const t = lane.actor('truck', { body, wheels: [] });
+  const t = lane.actor('truck', { body, wheels: [], blocks: [0.75, 0.62] });
   for (const wx of [-0.44, 0.44]) {
     const wheel = w.createBody({ type: 'dynamic', position: Vec2(x + wx, ROAD + 0.36), angularDamping: 0.4 });
     wheel.createFixture({ shape: Circle(0.34), density: 1.6, friction: 1.5 });
@@ -59,7 +59,7 @@ const bridge = {
 const BELL = 5;
 const bell = {
   id: 'bell', name: 'Ring the bell', text: 'Reach the bell and stay standing',
-  tip: 'Stack tall on a wide foot. The floor rumbles during the test.',
+  tip: 'Stack tall on a wide foot. The floor rumbles during the test.', liveTip: 'Stack tall on a wide foot. Anything you let go of can topple.',
   liveText: 'First tower to touch the bell wins',
   view: 'row', cam: { y: 2.9, w: 8, h: 7.4 }, live: true, limit: 6,
   site: () => ({ solids: [rect(-1.7, -0.5, 1.7, 0)], zone: { x0: -3.2, x1: 3.2, y0: 0, y1: BELL + 0.45 }, bell: BELL }),
@@ -82,20 +82,20 @@ const bell = {
     }
     const d = l.data;
     d.bell.ring = hit ? Math.min(1, d.bell.ring + dt * 6) : Math.max(0, d.bell.ring - dt * 2);
+    d.touch = hit ? d.touch + dt : 0;
     if (l.live) {
-      d.touch = hit ? d.touch + dt : 0;
       if (d.touch > 0.6) l.finish(true, 'Rang the bell');
-    } else if (l.t > 4.2) l.finish(hit, hit ? 'Rang the bell' : (l.buildBounds()?.y1 ?? 0) > 3.6 ? 'Just missed' : 'Fell short');
+    } else if (l.t > 4.2 && (!hit || d.touch > 0.5)) l.finish(hit, hit ? 'Rang the bell' : (l.buildBounds()?.y1 ?? 0) > 3.6 ? 'Just missed' : 'Fell short');
   },
 };
 
 // ---- 3. Fill the hole -----------------------------------------------------
 const HOLES = [
-  { name: 'arrow', polys: [rect(-0.6, 0, 0.6, 1.3), [[-1.5, 1.3], [1.5, 1.3], [0, 2.9]]] },
+  { name: 'arrow', polys: [rect(-0.62, 0, 0.62, 1.12), [[-1.6, 1.12], [1.6, 1.12], [0, 2.72]]] },
   { name: 'step', polys: [rect(-1.4, 0, 1.4, 1.15), rect(-1.4, 1.15, 0, 2.5)] },
-  { name: 'mushroom', polys: [rect(-0.55, 0, 0.55, 1.3), rect(-1.6, 1.3, 1.6, 2.2)] },
+  { name: 'mushroom', polys: [rect(-0.6, 0, 0.6, 1.1), rect(-1.6, 1.1, 1.6, 2)] },
 ];
-const HOLE_FILL = 0.55, HOLE_TOL = 0.13;
+const HOLE_FILL = 0.5, HOLE_TOL = 0.13;
 const hole = {
   id: 'hole', name: 'Fill the hole', text: 'Fit through the gap in the moving wall',
   tip: 'Fill more than half of the outline, and stay inside the lines.',
@@ -161,13 +161,13 @@ const PAD = 2.6;
 const slopeY = (x) => PAD + (x + 3.9) * -0.5;
 const roll = {
   id: 'roll', name: 'Roll home', text: 'Get down the slope and stop on the target',
-  tip: 'Too round and it rolls past. Too flat and it never gets there.',
+  tip: 'A ball rolls past and a cube stops short. Stretch or squash one into something in between.',
   view: 'lanes', cam: { y: 1.8, w: 13.4, h: 5.8 }, limit: 12, grip: 0.42,
-  target: [2.6, 4.5],
+  target: [2.45, 4.7],
   site: () => {
     const solids = [rect(-6.4, -0.5, -3.9, PAD), [[-3.9, -0.5], [1.3, -0.5], [1.3, 0], [-3.9, PAD]], rect(1.3, -0.5, 5.2, 0)];
     for (const x of [-2.6, -1.1, 0.3]) { const y = slopeY(x); solids.push([[x - 0.32, y + 0.1], [x + 0.32, y - 0.22], [x + 0.12, y + 0.06], [x - 0.12, y + 0.16]]); }
-    return { solids, friction: 0.42, zone: { x0: -5.6, x1: -3.95, y0: PAD, y1: PAD + 2.4 }, target: [2.6, 4.5] };
+    return { solids, friction: 0.42, zone: { x0: -5.6, x1: -3.95, y0: PAD, y1: PAD + 2.4 }, target: [2.45, 4.7] };
   },
   start(l) {
     const b = l.box(-6.1, PAD + 0.62, 0.2, 1.2, 1, { type: 'kinematic', friction: 0.1 });
@@ -181,7 +181,7 @@ const roll = {
     let m = 0, home = 0, past = 0, moving = false;
     for (const [, b] of l.bodies) {
       const c = b.getWorldCenter(), w = b.getMass();
-      m += w; if (c.x > 2.6 && c.x < 4.5 && c.y > -0.3) home += w; if (c.x >= 4.5) past += w;
+      m += w; if (c.x > 2.45 && c.x < 4.7 && c.y > -0.3) home += w; if (c.x >= 4.7) past += w;
       if (b.getLinearVelocity().length() > 0.12 && c.y > -4) moving = true;
       if (Math.abs(b.getAngularVelocity()) > 0) b.setAngularVelocity(b.getAngularVelocity() * (1 - dt * (c.x > 1.3 ? 0.9 : 0)));
     }
@@ -193,7 +193,7 @@ const roll = {
 // ---- 6. Stay afloat -------------------------------------------------------
 const WATER = 1.2, DROP = -2.85;
 const afloat = {
-  id: 'afloat', name: 'Stay afloat', text: 'Carry the duckling across without a dunking',
+  id: 'afloat', name: 'Stay afloat', text: 'Carry the duckling across and keep it dry',
   tip: 'Flat floats. Little walls stop the duckling sliding off.',
   view: 'lanes', cam: { y: 2, w: 12.2, h: 6.2 }, limit: 13, grip: 0.7,
   site: () => ({
@@ -228,7 +228,7 @@ const afloat = {
 const RAIN = 30, KEEP = 12;
 const rain = {
   id: 'rain', name: 'Catch the rain', text: `Hold on to ${KEEP} falling marbles`,
-  tip: 'It needs a bowl, and nobody has a bowl mould. Half a ring is close.',
+  tip: 'It needs a bowl, and nobody has a bowl mould. Build walls, or stretch a ring and cut it in half.',
   liveText: `First to hold ${KEEP} marbles at once wins`,
   view: 'row', cam: { y: 2.5, w: 8, h: 6.8 }, live: true, limit: 9, grip: 0.7, keep: KEEP,
   site: () => ({ solids: [rect(-1.1, -0.5, 1.1, 0.5)], zone: { x0: -2.3, x1: 2.3, y0: 0.5, y1: 3.6 }, cloud: 4.6 }),
@@ -251,7 +251,7 @@ const rain = {
     }
     d.cloud.count = kept;
     if (l.live) { d.hold = kept >= KEEP ? d.hold + dt : 0; if (d.hold > 0.5) l.finish(true, `Held ${kept}`); }
-    else if (d.n >= RAIN && l.t > d.next + 2.6) l.finish(kept >= KEEP, kept >= KEEP ? `Held ${kept}` : `Only ${kept} held`);
+    else if (d.n >= RAIN && l.t > d.next + 2.2 && ((d.hold = kept >= KEEP ? d.hold + dt : 0) > 0.6 || l.t > d.next + 4)) l.finish(kept >= KEEP, kept >= KEEP ? `Held ${kept}` : `Only ${kept} held`);
   },
 };
 
@@ -286,8 +286,8 @@ const key = {
 // ---- 9. Beat the wind -----------------------------------------------------
 const TALL = 1.5;
 const wind = {
-  id: 'wind', name: 'Beat the wind', text: 'Still reach the line after the big fan',
-  tip: 'Low, heavy or full of holes. Rings let half the wind through.',
+  id: 'wind', name: 'Beat the wind', text: 'Stay put and still reach the line',
+  tip: 'Heavy and wide at the bottom, and weld it. Rings let most of the wind through.',
   view: 'lanes', cam: { y: 1.9, w: 11.6, h: 5.4 }, limit: 8, grip: 0.75,
   site: () => ({ solids: [rect(-6, -0.5, 6, 0)], friction: 0.75, zone: { x0: -1.8, x1: 1.8, y0: 0, y1: 3.8 }, tall: TALL, fan: -4.6 }),
   start(l) { l.data.fan = l.actor('fan', { x: -4.6, y: 0, power: 0 }); },
@@ -300,7 +300,7 @@ const wind = {
       l.world.rayCast(Vec2(-3.8, y), Vec2(5.5, y), (f, p, n, frac) => { if (!f.getBody().isDynamic()) return -1; hit = [f, p.clone()]; return frac; });
       if (hit) {
         const [f, p] = hit, v = f.getBody().getLinearVelocity().x;
-        const holes = f.getUserData()?.piece?.mould === 'ring' ? 0.5 : 1;
+        const holes = f.getUserData()?.piece?.mould === 'ring' ? 0.4 : 1;
         f.getBody().applyForce(Vec2(0.12 * 7.2 * q * holes * Math.max(0, 1 - v / 6), 0), p, true);
       }
     }
@@ -315,27 +315,28 @@ const wind = {
 };
 
 // ---- 10. Knock them down --------------------------------------------------
+export const PIN = { mass: 2, speed: 6.5, first: 1.25, gap: 0.95 };
 const pins = {
   id: 'pins', name: 'Knock them down', text: 'One push. Topple all ten pins',
-  tip: 'Heavy shapes plough on, round shapes keep rolling. Direction matters too.',
+  tip: 'Round shapes roll right through. Anything else needs more weight or height.',
   view: 'lanes', cam: { y: 1.6, w: 13, h: 5.2 }, limit: 8, grip: 0.35,
-  site: () => ({ solids: [rect(-6.4, -0.5, 5.2, 0)], friction: 0.35, zone: { x0: -4.9, x1: -2.9, y0: 0, y1: 2.4 }, pinsAt: [1.2, 2, 2.8, 3.6] }),
+  site: () => ({ solids: [rect(-6.4, -0.5, 5.2, 0)], friction: 0.35, zone: { x0: -4.9, x1: -2.9, y0: 0, y1: 2.4 }, pinsAt: [0, 1, 2, 3].map((i) => PIN.first + i * PIN.gap) }),
   start(l) {
     const b = l.box(-5.6, 0.72, 0.24, 1.4, 1, { type: 'kinematic', friction: 0.1 });
     l.data.push = l.actor('pusher', { body: b, h: 1.4 });
     l.data.rows = l.site.pinsAt.map((x, i) => {
       const n = i + 1, p = l.world.createBody({ type: 'dynamic', position: Vec2(x, 0.6), angularDamping: 0.3 });
-      p.createFixture({ shape: Box(0.15, 0.6), density: n * 2, friction: 0.5, restitution: 0.1 });
-      return l.actor('pins', { body: p, n });
+      p.createFixture({ shape: Box(0.15, 0.6), density: n * PIN.mass, friction: 0.5, restitution: 0.1 });
+      return l.actor('pins', { body: p, n, x0: x });
     });
   },
   step(l) {
     const p = l.data.push;
-    p.body.setLinearVelocity(Vec2(l.t > 0.6 && p.x < -3 ? 6.5 : 0, 0));
+    p.body.setLinearVelocity(Vec2(l.t > 0.6 && p.x < -3 ? PIN.speed : 0, 0));
     const down = l.data.rows.reduce((s, r) => s + (Math.cos(r.a) < 0.75 || r.y < -0.2 ? r.n : 0), 0);
     l.data.down = down;
     if (down === 10) l.finish(true, 'All ten!');
-    else if (l.t > 6.5) l.finish(false, down ? `Only ${down} down` : 'Missed them all');
+    else if (l.t > 6.5) l.finish(false, down ? `Only ${down} down` : l.data.rows.some((r) => Math.abs(r.a) > 0.03 || Math.abs(r.x - r.x0) > 0.03) ? 'Not enough push' : 'Never reached them');
   },
 };
 
