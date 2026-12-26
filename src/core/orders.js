@@ -162,7 +162,7 @@ const slopeY = (x) => PAD + (x + 3.9) * -0.5;
 const roll = {
   id: 'roll', name: 'Roll home', text: 'Get down the slope and stop on the target',
   tip: 'Too round and it rolls past. Too flat and it never gets there.',
-  view: 'lanes', cam: { y: 1.7, w: 12.4, h: 5.6 }, limit: 12, grip: 0.42,
+  view: 'lanes', cam: { y: 1.8, w: 13.4, h: 5.8 }, limit: 12, grip: 0.42,
   target: [2.6, 4.5],
   site: () => {
     const solids = [rect(-6.4, -0.5, -3.9, PAD), [[-3.9, -0.5], [1.3, -0.5], [1.3, 0], [-3.9, PAD]], rect(1.3, -0.5, 5.2, 0)];
@@ -318,7 +318,7 @@ const wind = {
 const pins = {
   id: 'pins', name: 'Knock them down', text: 'One push. Topple all ten pins',
   tip: 'Heavy shapes plough on, round shapes keep rolling. Direction matters too.',
-  view: 'lanes', cam: { y: 1.5, w: 12.4, h: 5 }, limit: 8, grip: 0.35,
+  view: 'lanes', cam: { y: 1.6, w: 13, h: 5.2 }, limit: 8, grip: 0.35,
   site: () => ({ solids: [rect(-6.4, -0.5, 5.2, 0)], friction: 0.35, zone: { x0: -4.9, x1: -2.9, y0: 0, y1: 2.4 }, pinsAt: [1.2, 2, 2.8, 3.6] }),
   start(l) {
     const b = l.box(-5.6, 0.72, 0.24, 1.4, 1, { type: 'kinematic', friction: 0.1 });

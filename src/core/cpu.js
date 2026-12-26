@@ -20,8 +20,11 @@ export class Cpu {
   get resting() { return !this.steps.length; }
   plan([a, b]) {
     const v = this.bench.site.variant ?? 0;
-    const all = this.moulds.flatMap((m) => RECIPES[`${this.order.id}:${v}:${m}`] || []).sort((p, q) => p.t - q.t);
-    const pick = all[Math.floor(this.rand() ** 1.6 * Math.min(all.length, 9))];
+    // choose a mould first, so opponents do not all have the same idea
+    const options = this.moulds.map((m) => (RECIPES[`${this.order.id}:${v}:${m}`] || []).slice().sort((p, q) => p.t - q.t)).filter((l) => l.length);
+    const quick = options.filter((l) => l[0].t * this.skill.pace < 42);
+    const from = this.rand.pick(quick.length ? quick : options.sort((p, q) => p[0].t - q[0].t).slice(0, 1)) || [];
+    const pick = from[Math.floor(this.rand() ** 1.5 * from.length)];
     this.wait = a + (b - a) * this.rand();
     this.steps = []; this.made = []; this.weldingAt = null;
     if (!pick) return;

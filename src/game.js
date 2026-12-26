@@ -145,7 +145,7 @@ export class Game {
       if (!hs.length) { const n = cs.length, cols = 2, rows = Math.ceil(n / 2), top = H * 0.16, w = W / cols - 14, ht = (H - top) / rows - 14; cs.forEach((s, i) => put(s, 8 + (i % 2) * (w + 10), top + ((i / 2) | 0) * (ht + 10), w, ht)); return; }
       const top = Math.max(H * 0.2, 84), ht = Math.min((H * 0.55 - (cs.length - 1) * 8) / Math.max(cs.length, 1), H * 0.18), w = Math.min(ht * 1.62, W * 0.19);
       cs.forEach((s, i) => put(s, W - w - 14, top + i * (ht + 9), w, ht));
-      if (cs.length) hs[0].panel.inset.r = Math.max(hs[0].panel.inset.r, w * 0.75);
+      if (cs.length) hs[0].panel.inset.r = Math.max(hs[0].panel.inset.r, w * 0.95);
       return;
     }
     const top = Math.max(58, Math.min(H * 0.13, 120)), g = 6;
@@ -434,7 +434,7 @@ export class Game {
         for (const s of all ? this.monitors : [this.monitors[this.turn]]) st.drawMonitor(s.view, s.monitor.querySelector('canvas'));
       }
       const hs = this.seats.filter((s) => s.human);
-      if (!hs.length) { st.renderer.setScissorTest(false); st.renderer.clear(); }
+      if (hs.length !== 1) st.wipe();
       for (const s of hs) { st.drawBuild(s.view, s.panel.rect, s.panel.inset); s.panel.update(s.device === 'mouse' && (this.touch || this.overUi)); }
       this.root.classList.toggle('quiet', hs.some((s) => s.device === 'mouse') && this.state === 'build' && !this.paused && !this.overUi);
       return;

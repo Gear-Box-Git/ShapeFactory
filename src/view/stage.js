@@ -41,7 +41,7 @@ export class Stage {
   // ---- sets ---------------------------------------------------------------
   clear() {
     for (const l of this.lanes) { this.scene.remove(l.root); l.pieces.dispose(); l.scenery.dispose?.(); for (const v of l.actors.values()) v.dispose?.(); }
-    this.lanes = [];
+    this.lanes = []; this.fx.update(30); // sweep up old confetti
     if (this.set) { this.scene.remove(this.set.object); this.set = null; }
     for (const w of this.workers) { this.scene.add(w.object); w.object.visible = false; w.object.rotation.set(0, 0, 0); w.object.scale.setScalar(1); w.setPose('idle'); w.setMood('focus'); w.lookAt(); }
     this.room.object.position.y = 0;
@@ -99,15 +99,16 @@ export class Stage {
       const bench = F.createBench(PLAYER[l.player].hex, cw + 1, 4.4);
       bench.object.position.set(0, l.floorY - 0.02, 0); l.root.add(bench.object);
       l.root.add(w.object); w.object.visible = true; w.object.scale.setScalar(1.5);
-      const spot = { bridge: [0, 0.1, -3.3], roll: [2.6, 0.2, -3.2], afloat: [1.8, 0.2, -3.6], pins: [-1.6, 0.2, -3.2], wind: [2.9, 0.1, -3.2], key: [3.6, 0, -2.2], hole: [3.3, 0, -2.4], bell: [2.9, 0, -2.6], elephant: [3.1, 0, -2.4], rain: [2.9, 0, -2.4] }[l.order.id] || [2.8, 0, -3];
-      w.object.position.set(spot[0], spot[1] + l.floorY + 0.5, spot[2]); w.object.rotation.y = -spot[0] * 0.05;
+      // standing behind the bench, out of the way of the build and its markers
+      const spot = { bridge: [0, 0, -1.95], roll: [2.4, 0.1, -3.2], afloat: [1.8, 0.7, -3.6], pins: [-1.2, -0.5, -3], wind: [2.9, -0.4, -3.2], key: [3.7, 0, -1.7], hole: [3.5, 0, -1.8], bell: [2.9, 0, -1.9], elephant: [3.1, 0, -1.9], rain: [2.9, 0, -1.9] }[l.order.id] || [2.8, 0, -1.9];
+      w.object.position.set(spot[0], spot[1] + l.floorY, spot[2]); w.object.rotation.y = -spot[0] * 0.05;
       w.setPose('work'); w.setMood('focus');
     }
   }
   testSet(entries) {
     this.showLanes(entries); this.mode = 'test';
     const o = entries[0].order, n = entries.length, row = o.view === 'row';
-    const gap = row ? o.cam.w * 0.86 + 0.4 : 0;
+    const gap = row ? { rain: 5.7, key: 6.7 }[o.id] || o.cam.w * 0.86 + 0.4 : 0;
     this.lanes.forEach((l, i) => {
       const up = row ? 0 : i * 1.75;
       l.root.position.set(row ? (i - (n - 1) / 2) * gap : 0, up - l.floorY, row ? 0 : -i * 3.6);
@@ -118,7 +119,7 @@ export class Stage {
       else { w.object.position.set(o.id === 'bridge' ? -6.1 : -o.cam.w / 2 - 0.2, o.id === 'bridge' ? 2 : l.floorY + (o.id === 'afloat' ? 2.3 : o.id === 'roll' ? 3.1 : 0.5), o.id === 'bridge' ? 0.2 : -0.6); w.object.scale.setScalar(0.95); w.object.rotation.y = 0.5; }
       w.setPose('idle'); w.setMood('focus');
     });
-    const W = row ? gap * n : o.cam.w + 2, H = row ? o.cam.h + 0.6 : 3.8 + n * 2.6;
+    const W = row ? gap * n + 0.8 : o.cam.w + 2, H = row ? o.cam.h + 0.6 : 3.8 + n * 2.6;
     this.testFit = { x: 0, y: row ? o.cam.y + 0.7 : 1.7 + (n - 1) * 0.85, z: row ? 0 : -(n - 1) * 1.6, w: Math.max(W, 11), h: H };
     this.lights.cover([-W / 2 - 1, -1, row ? -4 : -n * 3.8], [W / 2 + 1, Math.max(8, n * 1.7 + 6), 4]);
   }
@@ -207,6 +208,8 @@ export class Stage {
     this.aim(l.cam, rect, inset, { x: 0, y: c.y, w: c.w, h: c.h });
     this.draw(l.cam, rect);
   }
+  /** Plain backdrop behind split-screen panels. */
+  wipe() { const r = this.renderer; r.setScissorTest(false); r.setClearColor(C.wallDark, 1); const bg = this.scene.background; this.scene.background = null; r.clear(); this.scene.background = bg; }
   drawMonitor(l, canvas) {
     const w = canvas.clientWidth | 0, h = canvas.clientHeight | 0;
     if (w < 10 || h < 10) return;
