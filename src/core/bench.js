@@ -167,7 +167,7 @@ export class Bench {
     const HL = H.map(unit), TL = T.map(unit);
     for (let i = 0; i < H.length; i++) for (let j = 0; j < T.length; j++) {
       const [h, h2] = H[i], [t, t2] = T[j], [fx, fy, hl] = HL[i], [ex, ey, tl] = TL[j];
-      push(t[0] - h[0], t[1] - h[1], 0.1);
+      push(t[0] - h[0], t[1] - h[1], T[j].piece ? 0.28 : 0.1); // corners of another piece pull hardest
       const s = (h[0] - t[0]) * ey - (h[1] - t[1]) * ex;               // distance outside edge t
       push(-s * ey, s * ex, 0);
       const q = (t[0] - h[0]) * fy - (t[1] - h[1]) * fx;
@@ -203,7 +203,7 @@ export class Bench {
     for (const p of polys) for (let i = 0; i < p.length; i++) out.push([p[i], p[(i + 1) % p.length]]);
     for (const g of this.groups) if (g !== skip) {
       const c = Math.cos(g.a), s = Math.sin(g.a);
-      for (const e of outline(g)) out.push(e.map(([u, v]) => [g.x + c * u - s * v, g.y + s * u + c * v]));
+      for (const e of outline(g)) { const w = e.map(([u, v]) => [g.x + c * u - s * v, g.y + s * u + c * v]); w.piece = true; out.push(w); }
     }
     return out;
   }

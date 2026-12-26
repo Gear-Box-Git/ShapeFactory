@@ -4,7 +4,7 @@ import { worldPolys } from './core/shapes.js';
 import { orderById } from './core/orders.js';
 
 const wide = (b) => b.groups.some((g) => bounds(worldPolys(g)).w > 3.3);
-const upTop = (b) => b.groups.some((g) => { const q = bounds(worldPolys(g)); return q.w > 3.3 && q.y0 > 1.3; });
+const upTop = (b) => b.groups.some((g) => { const q = bounds(worldPolys(g)); return q.w > 3.3 && q.y0 > 1.3 && q.y0 < 1.65 && Math.abs((q.x0 + q.x1) / 2) < 0.4; });
 const BRIDGE = [
   { title: 'Get the truck across', text: 'Click the cube mould to stamp a cube.', point: '[data-v=cube]', on: 'stamp' },
   { title: 'Put it in the gap', text: 'Move it over the gap and click. Pieces drop and snap into place.', on: 'place' },
@@ -22,6 +22,8 @@ const SHOP = [
 
 export class Tutorial {
   constructor(game, h) { this.game = game; this.h = h; }
+  /** If someone has worked themselves into a corner, say how to get out. */
+  stuck() { const g = this.bench.groups; return this.steps === BRIDGE && this.i > 1 && this.i < 5 && !this.bench.held && !this.bench.pull && (!g.length || g.every((q) => { const b = bounds(worldPolys(q)); return b.h > 1.4 || b.w < 0.95; })); }
   begin() { this.room('bridge', BRIDGE); }
   room(id, steps) {
     const g = this.game;
@@ -42,6 +44,7 @@ export class Tutorial {
     if (!s) { this.wrap(); return; }
     this.coach(s.title, s.text, this.i, this.steps.length);
     if (s.point) this.pulse(s.point);
+    const lever = this.seat.panel.lever; if (lever) lever.style.display = s.on === 'locked' ? '' : 'none';
     if (this.i) this.game.audio.play('point', { pitch: 1 + this.i * 0.08 });
   }
   pulse(sel) { const r = this.game.root; r.querySelectorAll('.pulse').forEach((e) => e.classList.remove('pulse')); if (sel) r.querySelector('.panel ' + sel)?.classList.add('pulse'); }
@@ -55,11 +58,13 @@ export class Tutorial {
   update(dt) {
     if (this.testing) { if ((this.testing -= dt) <= 0) { this.testing = 0; this.game.test(); } return; }
     const s = this.steps[this.i];
+    const stuck = !!this.stuck();
+    if (stuck !== this.was) { this.was = stuck; const p = this.game.root.querySelector('#coach p'); if (p) p.textContent = stuck ? 'That one will not reach. Press undo, or bin it and stamp a fresh cube.' : s.text; }
     if (s && (this.seen || s.when?.(this))) this.next();
   }
   tested(r) {
     const g = this.game; g.state = 'verdict'; g.clock = 1e9; g.audio.loop('motor', false);
-    if (r.pass) this.coach('That is one order done!', 'Two minutes in and you are already an engineer.', 0, 0, '<button class="btn sm" data-go="learnMore">Next: more tools</button><button class="btn alt sm" data-go="menu">Skip</button>');
+    if (r.pass) this.coach('That is one order done!', 'You are already an engineer.', 0, 0, '<button class="btn sm" data-go="learnMore">Next: more tools</button><button class="btn alt sm" data-go="menu">Skip</button>');
     else this.coach(`${r.why}. It happens!`, 'A good slab fills the whole gap and rests on both ledges.', 0, 0, '<button class="btn sm" data-go="learn">Try again</button><button class="btn alt sm" data-go="menu">Skip</button>');
     g.el.clock.classList.add('hide');
   }

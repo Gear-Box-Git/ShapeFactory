@@ -41,13 +41,14 @@ export class Stage {
   // ---- sets ---------------------------------------------------------------
   clear() {
     for (const l of this.lanes) { this.scene.remove(l.root); l.pieces.dispose(); l.scenery.dispose?.(); for (const v of l.actors.values()) v.dispose?.(); }
-    this.lanes = []; this.fx.update(30); // sweep up old confetti
+    this.lanes = []; this.fxLane = null; this.fx.update(30); // sweep up old confetti
     if (this.set) { this.scene.remove(this.set.object); this.set = null; }
     for (const w of this.workers) { this.scene.add(w.object); w.object.visible = false; w.object.rotation.set(0, 0, 0); w.object.scale.setScalar(1); w.setPose('idle'); w.setMood('focus'); w.lookAt(); }
     this.room.object.position.y = 0;
   }
   showMenu() {
     this.clear(); this.mode = 'menu';
+    if (this.menuSet) { this.set = this.menuSet; this.scene.add(this.set.object); this.poseMenu(); return; }
     const set = { object: new THREE.Group(), parts: [] };
     const add = (p, x, y, z, s = 1, ry = 0) => { p.object.position.set(x, y, z); p.object.scale.setScalar(s); p.object.rotation.y = ry; set.object.add(p.object); set.parts.push(p); return p; };
     set.machine = add(F.createMachine(), 0, 0, -6.6, 1.25);
@@ -71,10 +72,15 @@ export class Stage {
         return g;
       }));
       set.views.push(v);
+    });
+    this.set = this.menuSet = set; this.scene.add(set.object);
+    this.poseMenu();
+  }
+  poseMenu() {
+    [[-8.4, -1.2, 0.16], [-3.9, 1.2, 0.05], [3.9, 1.2, -0.05], [8.4, -1.2, -0.16]].forEach(([x, z, r], i) => {
       const w = this.workers[i]; w.object.visible = true; w.object.position.set(x, 0.75, z - 1.6); w.object.rotation.y = r; w.object.scale.setScalar(1.2);
       w.setMood(['happy', 'focus', 'focus', 'wow'][i]); w.setPose(['cheer', 'work', 'work', 'idle'][i]);
     });
-    this.set = set; this.scene.add(set.object);
     this.lights.cover([-13, 0, -9], [13, 9, 7]);
   }
   showSetup() { this.mode = 'menu'; }
@@ -201,6 +207,7 @@ export class Stage {
   /** One player's bench, alone in the room. */
   drawBuild(l, rect, inset) {
     for (const o of this.lanes) o.root.visible = o === l;
+    this.fx.object.visible = !this.fxLane || this.fxLane === l; // sparks belong to one bench
     this.room.object.position.y = l.floorY - 1.25;
     const c = l.order.cam;
     this.lights.cover([-c.w / 2 - 1, l.floorY - 1.2, -5], [c.w / 2 + 1, c.y + c.h / 2 + 2, 3]);
@@ -222,6 +229,7 @@ export class Stage {
   }
   drawWide() {
     for (const o of this.lanes) o.root.visible = true;
+    this.fx.object.visible = true;
     const full = { x: 0, y: 0, w: this.w, h: this.h }, small = this.h < 520;
     if (this.mode === 'menu') this.aim(this.cam, full, { l: 0, r: 0, t: 0, b: 0 }, { x: Math.sin(this.t * 0.2) * 0.35, y: 4.7, z: 0, w: 22, h: 12.4 }, 0.12);
     else if (this.mode === 'test') { this.room.object.position.y = 0; this.aim(this.cam, full, { l: 10, r: 10, t: small ? 40 : 90, b: small ? 10 : 26 }, this.testFit, this.lanes[0].order.view === 'row' ? 0.12 : 0.3); }

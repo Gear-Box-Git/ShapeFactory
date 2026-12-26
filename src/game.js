@@ -5,7 +5,7 @@ import { Hands } from './core/hands.js';
 import { Lane } from './core/lane.js';
 import { BUILD_TIME, LIVE_TIME, LOOK_TIME, ROUNDS, mouldToBreak, pickOrders, scoreOrder, standings } from './core/match.js';
 import { ORDERS, makeSite } from './core/orders.js';
-import { MOULDS, MOULD_IDS, cloneGroup } from './core/shapes.js';
+import { MOULDS, MOULD_IDS, cloneGroup, worldPolys } from './core/shapes.js';
 import { rng } from './core/geom.js';
 import { PLAYER } from './view/palette.js';
 import { workerPortrait } from './view/workers.js';
@@ -30,17 +30,17 @@ export class Game {
     input.on((...a) => this.onInput(...a));
     addEventListener('pointermove', (e) => this.pointer(e));
     addEventListener('pointerdown', (e) => { audio.unlock(); this.pointerDown(e); });
-    addEventListener('pointerup', () => this.mouseSeat()?.hands.up());
+    addEventListener('pointerup', (e) => { const s = this.mouseSeat(); if (!s) return; if (s.hands.drag?.tray && document.elementFromPoint(e.clientX, e.clientY)?.closest('.tray')) s.hands.drag = null; s.hands.up(); });
     addEventListener('pointercancel', () => this.mouseSeat()?.hands.up());
     addEventListener('keydown', () => audio.unlock());
     addEventListener('contextmenu', (e) => e.preventDefault());
     addEventListener('wheel', (e) => { const s = this.mouseSeat(); if (s && Math.abs(e.deltaY) > 1 && performance.now() - (this.wheelAt || 0) > 110) { this.wheelAt = performance.now(); s.hands.turn(e.deltaY > 0 ? -1 : 1); } }, { passive: true });
-    root.addEventListener('click', (e) => { const b = e.target.closest('[data-go]'); if (b) { audio.play('ui'); this[b.dataset.go](b.dataset.v, b); } });
+    root.addEventListener('click', (e) => { const b = e.target.closest('[data-go]'); if (b) { audio.play('ui'); b.blur(); this[b.dataset.go](b.dataset.v, b); } });
     this.menu();
   }
 
   // ==== menus ================================================================
-  wipe() { this.root.innerHTML = '<div id="turnphone">Turn your phone sideways to start your shift</div>'; this.root.className = ''; this.seats = []; this.monitors = []; this.verdicts = []; this.el = {}; }
+  wipe() { this.root.innerHTML = '<div id="turnphone">Turn your phone sideways to start your shift</div>'; this.root.className = ''; this.paused = false; this.seats = []; this.monitors = []; this.verdicts = []; this.el = {}; }
   menu() {
     this.wipe(); this.paused = false; this.state = 'menu'; this.tutorial = null;
     for (const l of ['weldloop', 'wind', 'rain', 'motor']) this.audio.loop(l, false);
@@ -49,7 +49,7 @@ export class Game {
       <button class="btn" data-go="setup">Start a match</button><button class="btn yel" data-go="learn">Learn the job</button><button class="btn alt sm" data-go="rules">How it works</button><button class="btn alt sm" data-go="mute" id="mutebtn">${this.audio.muted ? 'Sound off' : 'Sound on'}</button></div></div>`));
   }
   mute() { this.audio.setMuted(!this.audio.muted); store.set('muted', this.audio.muted); const b = this.root.querySelector('#mutebtn'); if (b) b.textContent = this.audio.muted ? 'Sound off' : 'Sound on'; const s = this.root.querySelector('#snd'); if (s) s.innerHTML = this.audio.muted ? ICON.mute : ICON.sound; }
-  closeSheet() { this.root.querySelector('.screen.mid')?.remove(); if (this.state !== 'menu') this.resume(); }
+  closeSheet() { [...this.root.querySelectorAll('.screen.mid')].at(-1)?.remove(); }
   rules() {
     this.root.append(h(`<div class="screen mid"><div class="sheet"><h2>How it works</h2>
       <p>Everyone gets the same order and the same moulds. Build something that solves it in ${BUILD_TIME} seconds, then pull your lever. When everyone is locked in, all the shapes are tested at once.</p>
@@ -63,9 +63,11 @@ export class Game {
     return [...human, 'easy', 'normal', 'hard', 'off'];
   }
   setup() {
+    // a gamepad that has gone away hands its seat to a computer
+    this.roster = this.roster.map((x) => (DEVICES[x.kind]?.pad !== undefined && !this.input.connected(DEVICES[x.kind].pad) ? { kind: 'normal' } : x));
     this.root.querySelector('.screen')?.remove();
     this.state = 'setup';
-    const s = h(`<div class="screen mid"><div class="sheet"><h2>Who is on shift?</h2><div class="seats"></div><button class="btn" data-go="start">Clock in</button><button class="btn alt sm" data-go="menu">Back</button></div></div>`);
+    const s = h(`<div class="screen mid"><div class="sheet"><h2>Who is on shift?</h2><div class="seats"></div><p class="small">Players on a keyboard or gamepad: press your grab button (<kbd>F</kbd>, <kbd>K</kbd> or <kbd>A</kbd>) to join, and again to clock in.</p><button class="btn" data-go="start">Clock in</button><button class="btn alt sm" data-go="menu">Back</button></div></div>`);
     this.root.append(s); this.drawSeats();
   }
   drawSeats() {
@@ -89,7 +91,7 @@ export class Game {
   learnMore() { this.tutorial.more(); }
 
   // ==== a match ===============================================================
-  start(seed) {
+  start(seed) { // seed is only given by playtests
     this.seed = Number(seed) || (Math.random() * 1e9) | 0;
     this.rand = rng(this.seed);
     this.players = this.roster.map((r, i) => ({ i, kind: r.kind, human: !!DEVICES[r.kind], device: DEVICES[r.kind] ? r.kind : null })).filter((p) => p.kind !== 'off');
@@ -106,11 +108,11 @@ export class Game {
     const order = this.order = this.orders[this.round], live = this.live = this.round === ROUNDS - 1;
     const siteSeed = Math.floor(this.rand() * 1e6) + 1;
     this.openBenches(this.players, order, siteSeed, live);
-    this.hud(`Order ${this.round + 1} of ${ROUNDS}`, order.name, live ? (order.liveText || order.text) : order.text);
+    this.hud(`Order ${this.round + 1} of ${ROUNDS}`, order.name, live ? (order.liveText || order.text) : order.text, live && order.liveTip || order.tip);
     this.state = 'look'; this.clock = LOOK_TIME; this.ready = new Set();
     this.audio.play('reveal'); this.audio.music(live ? 'final' : 'build', { intensity: 0 });
     const humans = this.seats.some((s) => s.human);
-    this.el.reveal = h(`<div class="card ${live ? 'final' : ''}" id="reveal"><small>${live ? 'Final order. Live, no levers, double points' : `Order ${this.round + 1} of ${ROUNDS}`}</small><h2>${order.name}</h2><p>${live ? `${order.text}. ${order.liveText}.` : `${order.text}.`}</p><p class="tip">${order.tip}</p>${humans ? '<button class="btn sm" data-go="readyUp">Ready</button>' : ''}</div>`);
+    this.el.reveal = h(`<div class="card ${live ? 'final' : ''}" id="reveal"><small>${live ? 'Final order. Live, no levers, double points' : `Order ${this.round + 1} of ${ROUNDS}`}</small><h2>${order.name}</h2><p>${live ? `${order.text}. ${order.liveText}.` : `${order.text}.`}</p><p class="tip">${live && order.liveTip || order.tip}</p>${humans ? '<button class="btn sm" data-go="readyUp">Ready</button>' : ''}</div>`);
     this.root.append(this.el.reveal); this.el.order.classList.add('hide');
   }
   /** Give every player a bench for this order, on the stage and on screen. */
@@ -138,7 +140,7 @@ export class Game {
   }
   arrange() {
     const W = innerWidth, H = innerHeight, hs = this.seats.filter((s) => s.human), cs = this.monitors || [];
-    if (!this.seats.length || this.state === 'test') return;
+    if (!this.seats.some((s) => s.panel || s.monitor)) return;
     const put = (s, x, y, w, ht) => Object.assign(s.monitor.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: ht + 'px' });
     if (hs.length <= 1) {
       hs[0]?.panel.layout({ x: 0, y: 0, w: W, h: H }, true);
@@ -157,23 +159,23 @@ export class Game {
       [...hs, ...cs].forEach((s, i) => { const x = g + (i % 2) * (w + g), y = top + ((i / 2) | 0) * (ht + g); if (s.panel) s.panel.layout({ x, y, w, h: ht }, false); else put(s, x, y, w, ht); });
     }
   }
-  hud(small, title, text) {
-    this.el.order = h(`<div class="card" id="order"><small>${small}</small><h2>${title}</h2><p>${text}</p></div>`);
+  hud(small, title, text, tip = '') {
+    this.el.order = h(`<div class="card" id="order"><small>${small}</small><h2>${title}</h2><p>${text}</p>${tip ? `<p class="tip">${tip}</p>` : ''}</div>`);
     this.el.clock = h('<div id="clock" class="big hide"></div>');
     this.el.right = h(`<div id="right"><div style="display:flex;gap:8px;align-items:center"><div id="sys"><button class="round" data-go="mute" id="snd" aria-label="Sound">${this.audio.muted ? ICON.mute : ICON.sound}</button><button class="round" data-go="pause" aria-label="Pause">${ICON.pause}</button></div><div id="scores">${this.players.map((p) => `<div class="chip" data-p="${p.i}" style="background:${PLAYER[p.i].css};color:${PLAYER[p.i].ink}">${this.scores[p.i]}</div>`).join('')}</div></div>
       <div id="moulds">${MOULD_IDS.map((m) => `<i class="${this.broken.includes(m) ? 'off' : ''}">${MOULD_ICON[m]}</i>`).join('')}</div></div>`);
     this.root.append(this.el.order, this.el.clock, this.el.right);
     // in split screen the top strip is short, so the extras step aside
-    if (this.root.classList.contains('split')) { this.el.right.querySelector('#moulds').remove(); this.el.order.querySelector('p').remove(); this.el.order.style.top = this.el.right.style.top = this.el.clock.style.top = '8px'; }
+    if (this.root.classList.contains('split')) { this.el.right.querySelector('#moulds').remove(); this.el.order.querySelectorAll('p').forEach((p) => p.remove()); this.el.order.style.top = this.el.right.style.top = this.el.clock.style.top = '8px'; }
   }
-  readyUp() { for (const s of this.seats) if (s.device === 'mouse' || this.seats.filter((q) => q.human).length === 1) this.setReady(s); }
+  readyUp() { const hs = this.seats.filter((q) => q.human), m = hs.find((q) => q.device === 'mouse'); for (const s of m ? [m] : hs) this.setReady(s); }
   setReady(s) { if (this.state !== 'look' || !s.human || this.ready.has(s.player)) return; this.ready.add(s.player); s.panel.stamp('Ready'); this.audio.play('lock'); if (this.seats.every((q) => !q.human || this.ready.has(q.player))) this.clock = Math.min(this.clock, 0.4); }
 
   go() {
     this.el.reveal?.remove(); this.el.order.classList.remove('hide'); this.state = 'build'; this.clock = this.live ? LIVE_TIME : BUILD_TIME; this.elapsed = 0;
     this.el.clock.classList.remove('hide');
     this.audio.play('go'); this.flash('Build!');
-    for (const s of this.seats) { s.panel?.stamp(''); (s.hands || s.cpu).active = true; }
+    for (const s of this.seats) { s.panel?.stamp(''); (s.hands || s.cpu).active = true; s.panel?.hint(''); }
   }
   flash(text, secs = 0.9) { this.el.banner?.remove(); const b = this.el.banner = h(`<div id="banner"><div class="big">${text}</div></div>`); this.root.append(b); setTimeout(() => b.remove(), secs * 1000); }
 
@@ -184,7 +186,7 @@ export class Game {
     seat.lockT = this.elapsed;
     this.audio.play('lever', { v: seat.human ? 1 : 0.45 });
     const w = this.stage.workers[seat.player]; w.setPose('lever'); w.setMood('happy');
-    const left = Math.ceil(this.clock), n = this.seats.filter((s) => s.lockT !== null).length;
+    const left = Math.round(BUILD_TIME - seat.lockT), n = this.seats.filter((s) => s.lockT !== null).length;
     seat.panel?.stamp(`Locked in ${ORD[n]}<small>with ${left}s left</small>`);
     if (seat.monitor) { seat.monitor.classList.add('in'); seat.monitor.dataset.in = `Locked in, ${left}s left`; }
     if (this.tutorial) { this.tutorial.locked(); return; }
@@ -247,7 +249,7 @@ export class Game {
   laneEvents(s, near = true) {
     for (const e of s.lane.events) {
       if (e.type === 'knock') this.audio.play('knock', { v: Math.min(1, e.v / 7) * (near ? 1 : 0.3) });
-      if (e.type === 'snap') { if (near) { this.audio.play('snap'); this.stage.shake = 0.6; } const [x, y, z] = this.spot(s, e.x, e.y, 0.6); if (near) this.stage.fx.burst(x, y, z, PLAYER[s.player].hex, 12); }
+      if (e.type === 'snap') { if (near) { this.audio.play('snap'); this.stage.shake = 0.6; } const [x, y, z] = this.spot(s, e.x, e.y, 0.6); if (near) { this.stage.fxLane = s.view; this.stage.fx.burst(x, y, z, PLAYER[s.player].hex, 12); } }
       if (e.type === 'horn' && near) this.audio.play('horn');
     }
     s.lane.events.length = 0;
@@ -286,11 +288,11 @@ export class Game {
   advance() { this.round++; if (this.round >= ROUNDS) this.finale(); else this.nextOrder(); }
   finale() {
     this.wipe(); this.state = 'final';
-    const st = standings(this.scores).filter((e) => this.players.some((p) => p.i === e.player)).map((e, _, a) => ({ ...e, rank: 1 + a.filter((o) => o.score > e.score).length }));
+    const none = this.scores.every((s) => !s), st = standings(this.scores).filter((e) => this.players.some((p) => p.i === e.player)).map((e, _, a) => ({ ...e, rank: 1 + a.filter((o) => o.score > e.score).length }));
     this.stage.finalSet(st); this.audio.music('results'); this.audio.play('win');
     const top = st.filter((e) => e.rank === 1).map((e) => PLAYER[e.player].name);
     this.stage.fx.confetti(0, 6, 1, 160);
-    this.root.append(h(`<div id="headline" style="left:50%;translate:-50% 0;background:${PLAYER[st[0].player].css};color:${PLAYER[st[0].player].ink}">${top.length > 1 ? `${top.join(' and ')} share the shift!` : `${top[0]} is worker of the day!`}</div>`),
+    this.root.append(h(`<div id="headline" style="left:50%;translate:-50% 0;background:${PLAYER[st[0].player].css};color:${PLAYER[st[0].player].ink}">${none ? 'Nobody scored. The machines win!' : top.length > 1 ? `${top.length > 2 ? `${top.slice(0, -1).join(', ')} and ${top.at(-1)}` : top.join(' and ')} share the shift!` : `${top[0]} is worker of the day!`}</div>`),
       h(`<div class="screen"><div class="rank">${st.map((e) => `<div class="chip" style="background:${PLAYER[e.player].css};color:${PLAYER[e.player].ink}">${e.score}<small>${ORD[e.rank]} ${PLAYER[e.player].name}</small></div>`).join('')}</div><div><button class="btn" data-go="again">Play again</button><button class="btn alt sm" data-go="setup2">Change players</button><button class="btn alt sm" data-go="menu">Menu</button></div></div>`));
   }
   setup2() { this.menu(); this.setup(); }
@@ -298,7 +300,7 @@ export class Game {
   // ==== pausing ================================================================
   pause() {
     if (this.paused || ['menu', 'setup', 'final'].includes(this.state)) return;
-    this.paused = true; for (const l of ['weldloop', 'wind', 'rain', 'motor']) this.audio.loop(l, false);
+    this.paused = true; for (const s of this.seats) { s.hands?.up(); s.holding = false; s.hold = 0; } for (const l of ['weldloop', 'wind', 'rain', 'motor']) this.audio.loop(l, false);
     this.root.append(h(`<div class="screen mid" id="pausebox"><div class="sheet"><h2>Tea break</h2><p>The clock is stopped.</p><button class="btn" data-go="resume">Back to work</button><button class="btn alt sm" data-go="rules">How it works</button><button class="btn alt sm" data-go="menu">Quit to menu</button></div></div>`));
   }
   resume() { this.root.querySelectorAll('.screen.mid').forEach((e) => e.remove()); this.paused = false; }
@@ -310,21 +312,23 @@ export class Game {
     const s = this.mouseSeat(); if (!s) return;
     s.panel.px = e.clientX; s.panel.py = e.clientY; this.touch = e.pointerType === 'touch';
     if (s.hands.active) s.hands.move(...this.world(s));
-    this.overUi = !!e.target.closest?.('button,.sheet');
+    const r = s.panel.rect;
+    this.outside = e.clientX < r.x || e.clientY < r.y || e.clientX > r.x + r.w || e.clientY > r.y + r.h;
+    this.overUi = this.outside || !!e.target.closest?.('button,.sheet');
   }
   pointerDown(e) {
-    if (['verdict', 'break'].includes(this.state) && !e.target.closest('button') && this.clock < (this.state === 'break' ? 3 : 2.6)) this.clock = 0;
+    if (!this.paused && ['verdict', 'break'].includes(this.state) && !e.target.closest('button') && this.clock < (this.state === 'break' ? 3 : 2.6)) this.clock = 0;
     const s = this.mouseSeat(); if (!s || e.target.closest('[data-go],.sheet')) return;
     this.pointer(e);
     if (e.button === 2) { s.hands.turn(); return; }
     if (e.button) return;
     const b = e.target.closest('[data-act]');
     if (b) { if (s.panel.el.contains(b)) this.press(s, b.dataset.act, b.dataset.v); return; }
-    s.hands.down();
+    if (!this.outside) s.hands.down();
   }
   press(s, act, v) {
     const hd = s.hands;
-    if (act === 'mould') { hd.stamp(v); if (s.device === 'mouse' && hd.bench.held) hd.drag = { x: hd.x, y: hd.y, moved: false, carry: true }; }
+    if (act === 'mould') { hd.stamp(v); if (s.device === 'mouse' && hd.bench.held) hd.drag = { x: hd.x, y: hd.y, moved: false, carry: true, tray: true }; }
     if (act === 'tool') hd.setTool(v);
     if (act === 'turn') hd.turn(Number(v) || 1);
     if (act === 'undo') hd.undo();
@@ -340,12 +344,13 @@ export class Game {
         if (a === 'Space' || a === 'Enter') { if (this.state === 'look') this.setReady(s); return; }
         const k = SOLO_KEYS[a]; if (k && this.state === 'build') this.press(s, k[0], k[1]);
       }
-      if ((a === 'Space' || a === 'Enter') && ['verdict', 'break'].includes(this.state) && this.clock < 3) this.clock = 0;
+      if ((a === 'Space' || a === 'Enter') && !this.paused && ['verdict', 'break'].includes(this.state) && this.clock < 3) this.clock = 0;
       return;
     }
     // type === 'act': a device, b action, c pressed
     if (b === 'pause' && c) { if (this.paused) this.resume(); else this.pause(); return; }
-    if (this.state === 'setup' && c && b === 'main') { if (!this.roster.some((r) => r.kind === a)) { const i = this.roster.findIndex((r) => !DEVICES[r.kind]); if (i >= 0) { this.roster[i] = { kind: a }; this.audio.play('pass', { v: 0.6 }); this.drawSeats(); } } return; }
+    if (this.state === 'setup' && c && b === 'main') { if (!this.roster.some((r) => r.kind === a)) { const i = this.roster.findIndex((r) => !DEVICES[r.kind]); if (i >= 0) { this.roster[i] = { kind: a }; this.audio.play('pass', { v: 0.6 }); this.drawSeats(); } } else this.start(); return; }
+    if (this.state === 'final' && c && b === 'main') { this.again(); return; }
     const s = this.paused ? null : this.seats.find((q) => q.device === a && q.hands);
     if (!s) return;
     if (this.state === 'look') { if (c && b === 'main') this.setReady(s); return; }
@@ -372,9 +377,17 @@ export class Game {
   }
   benchEvent(s, name, d) {
     const v = s.human ? 1 : 0.16, A = this.audio;
+    if (s.human) { if (name === 'nope' && d?.why) s.panel?.hint(d.why); if (name === 'full') s.panel?.hint('The bench is full: 26 pieces'); if (name === 'place' && d.hangs) s.panel?.hint('Nothing is holding that up. Weld it, or it will fall'); }
     if (name === 'stretching') { if (s.human && d.s > (s.lastS || 1) + 0.12) A.play('stretch', { pitch: 0.8 + d.s * 0.16 }); if (Math.abs(d.s - (s.lastS || 1)) > 0.12) s.lastS = d.s; } else if (name === 'weldoff') { if (s.human) A.loop('weldloop', false); } else { if (name === 'stretched') s.lastS = 1; A.play({ tool: 'ui' }[name] || name, { v, pan: 0 }); }
     if (name === 'weld' && s.human) A.loop('weldloop', true);
     this.tutorial?.event(name, d, s);
+  }
+
+  /** For the hole order: how much of the outline is filled so far, worked out a few times a second. */
+  fillOf(s) {
+    if (this.t - (s.fillAt ?? -1) < 0.2) return s.fillText; s.fillAt = this.t;
+    const m = this.order.measure(s.bench.all().flatMap((g) => worldPolys(g)), s.site.hole);
+    return (s.fillText = m.out && m.fill > 0.02 ? 'Sticking out' : `${Math.round(m.fill * 100)}% of ${this.order.need * 100}%`);
   }
 
   // ==== every frame ==============================================================
@@ -383,7 +396,7 @@ export class Game {
     if (this.paused) dt = 0;
     this.t += dt;
     const st = this.stage;
-    if (this.state === 'look') { this.clock -= dt; if (this.clock <= 0) this.go(); else { const n = Math.ceil(this.clock); if (n !== this.shown && n <= 3) this.audio.play('tick'); this.shown = n; const b = this.el.reveal.querySelector('.btn'); if (b) b.textContent = this.ready.size ? 'Waiting…' : `Ready (${n})`; } }
+    if (this.state === 'look') { this.clock -= dt; if (this.clock <= 0) this.go(); else { const n = Math.ceil(this.clock); if (n !== this.shown && n <= 3) this.audio.play('tick'); this.shown = n; const b = this.el.reveal.querySelector('.btn'); if (b) { const hs = this.seats.filter((q) => q.human), m = hs.find((q) => q.device === 'mouse'); b.textContent = hs.length > 1 ? `${m && this.ready.has(m.player) ? 'Waiting' : 'Ready'} (${this.ready.size} of ${hs.length}, ${n}s)` : `Ready (${n})`; } } }
     if (this.state === 'build') this.building(dt);
     else if (this.state === 'hush') { if ((this.clock -= dt) <= 0) this.test(); }
     if (this.state === 'test' || (this.state === 'verdict' && !this.live)) this.runTest(dt);
@@ -403,16 +416,16 @@ export class Game {
     for (const s of this.seats) {
       s.hands?.update(dt); s.cpu?.update(dt);
       if (s.cpu?.done && s.lockT === null && !this.live) this.lock(s);
-      if (s.hands?.welding || s.cpu?.weldingAt) { const j = s.hands?.welding || s.cpu.weldingAt; if (Math.random() < dt * 14 && s.human) this.stage.fx.sparks(j.x, j.y, 0.7, 5); }
+      if (s.hands?.welding || s.cpu?.weldingAt) { const j = s.hands?.welding || s.cpu.weldingAt; if (Math.random() < dt * 14 && s.human) { this.stage.fxLane = s.view; this.stage.fx.sparks(j.x, j.y, 0.7, 5); } }
       if (s.lane) {
         s.lane.busy = s.cpu ? !s.cpu.resting : !!(s.bench.held || s.hands.welding || s.bench.pull);
         s.lane.update(dt); this.laneEvents(s, s.human);
         if (s.lane.result?.pass && s.passT === undefined) {
-          s.passT = this.elapsed; s.passMass = s.bench.mass; (s.hands || s.cpu).lock(); s.lockT = this.elapsed;
+          s.passT = this.elapsed; (s.hands || s.cpu).lock(); s.passMass = s.bench.mass; s.lockT = this.elapsed;
           const n = this.seats.filter((q) => q.passT !== undefined).length;
           this.audio.play('pass'); const w = this.stage.workers[s.player]; w.setPose('cheer'); w.setMood('happy');
           s.panel?.stamp(`${ORD[n]}!<small>${s.lane.result.why}</small>`); if (s.monitor) { s.monitor.classList.add('in'); s.monitor.dataset.in = `${ORD[n]}! ${s.lane.result.why}`; }
-          if (s.human) this.stage.fx.confetti(0, 4, 0, 70);
+          if (s.human) { this.stage.fxLane = s.view; this.stage.fx.confetti(0, 4, 0, 70); }
           if (this.seats.every((q) => q.passT !== undefined)) this.clock = Math.min(this.clock, 1.5);
         }
       }
@@ -435,7 +448,7 @@ export class Game {
       }
       const hs = this.seats.filter((s) => s.human);
       if (hs.length !== 1) st.wipe();
-      for (const s of hs) { st.drawBuild(s.view, s.panel.rect, s.panel.inset); s.panel.update(s.device === 'mouse' && (this.touch || this.overUi)); }
+      for (const s of hs) { if (s.site.hole && !s.hands.locked) s.panel.meter(this.fillOf(s)); st.drawBuild(s.view, s.panel.rect, s.panel.inset); s.panel.update(s.device === 'mouse' && (this.touch || this.overUi)); }
       this.root.classList.toggle('quiet', hs.some((s) => s.device === 'mouse') && this.state === 'build' && !this.paused && !this.overUi);
       return;
     }

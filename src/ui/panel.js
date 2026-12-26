@@ -10,7 +10,7 @@ const HINT = {
   squash: 'Click a shape to press it flatter.',
   cut: 'Click to slice, or drag a line at any angle.',
   weld: 'Click where two shapes touch. It takes two seconds.',
-  held: 'Click to place. Turn it with the wheel or the turn button.',
+  held: 'Click to place. Turn it with the wheel, right-click or the turn button.',
   heldKeys: 'Place it, or turn it first.',
   welding: 'Welding…',
 };
@@ -25,23 +25,24 @@ export class Panel {
       <div class="tools">${Object.keys(TOOL_NAME).map((t, i) => `<button class="tool" data-act="tool" data-v="${t}"><span class="ic">${TOOL_ICON[t]}</span>${TOOL_NAME[t]}${k('ASDFG'[i])}</button>`).join('')}
         <button class="mini" data-act="turn" aria-label="Turn" title="Turn">${ICON.turn}</button><button class="mini" data-act="${live ? 'bin' : 'undo'}" aria-label="${live ? 'Bin' : 'Undo'}">${live ? ICON.bin : ICON.undo}</button>${live ? '' : `<button class="mini" data-act="bin" aria-label="Bin">${ICON.bin}</button>`}</div>
       ${live ? '' : '<button class="lever" data-act="lever"><b>Pull lever<br>to lock in</b></button>'}
-      <div class="weight"><i>${ICON.weight}</i><span></span></div><div class="say"></div>
+      <div class="weight"><i>${ICON.weight}</i><span></span><em></em></div><div class="say"></div>
       <div class="cursor">${ICON.cursor}<span class="t"></span></div>`;
     root.append(el);
     this.q = (s) => el.querySelector(s);
-    this.cursor = this.q('.cursor'); this.badge = this.q('.cursor .t'); this.say = this.q('.say'); this.weigh = this.q('.weight span'); this.lever = this.q('.lever');
+    this.cursor = this.q('.cursor'); this.badge = this.q('.cursor .t'); this.say = this.q('.say'); this.weigh = this.q('.weight span'); this.gauge = this.q('.weight em'); this.lever = this.q('.lever');
     this.tools = [...el.querySelectorAll('.tool')];
     this.px = 0; this.py = 0; this.last = {};
   }
   layout(rect, solo) {
     this.rect = rect;
-    const b = Math.max(solo ? 34 : 30, Math.min(rect.h / 11.5, rect.w / 17, 74)), gap = Math.max(6, b * 0.28);
+    const b = Math.max(34, Math.min(rect.h / 11.5, rect.w / 17, 74)), gap = Math.max(6, b * 0.28);
     const narrow = rect.w < b * 17;
     // the mould column folds in two when the panel is short
-    const top = solo ? Math.max(rect.h * 0.2, 74) : 12, two = top + b * 6.9 + b * 1.9 > rect.h;
+    const card = document.querySelector('#order')?.getBoundingClientRect();
+    const top = solo ? Math.max(rect.h * 0.2, 74, (card?.bottom || 0) + 8) : 12, two = top + b * 6.9 + b * 1.9 > rect.h;
     Object.assign(this.el.style, { left: rect.x + 'px', top: rect.y + 'px', width: rect.w + 'px', height: rect.h + 'px' });
     this.el.style.setProperty('--b', b + 'px'); this.el.style.setProperty('--gap', gap + 'px'); this.el.style.setProperty('--trayTop', top + 'px');
-    this.el.classList.toggle('narrow', narrow);
+    this.el.classList.toggle('narrow', narrow); this.el.classList.toggle('short', rect.h < 330);
     this.q('.tray').classList.toggle('two', two);
     this.inset = { l: gap * 1.5 + b * (two ? 2.1 : 1), r: gap, t: solo ? Math.max(rect.h * 0.13, 52) : b * 0.75, b: b * 1.62 + gap };
     if (!this.placed) { this.placed = true; this.px = rect.x + rect.w / 2; this.py = rect.y + rect.h / 2; }
@@ -54,10 +55,13 @@ export class Panel {
     this.set('tool', h.tool, (t) => { this.tools.forEach((b) => b.classList.toggle('on', b.dataset.v === t)); this.badge.innerHTML = TOOL_ICON[t]; this.badge.style.display = t === 'hand' ? 'none' : ''; });
     this.set('mass', bench.mass.toFixed(1), (m) => { this.weigh.textContent = `${m} kg`; });
     const key = h.welding ? 'welding' : bench.held ? (device === 'mouse' ? 'held' : 'heldKeys') : h.tool;
-    this.set('say', this.note || (h.active ? HINT[key] : ''), (t) => { this.say.textContent = t; this.say.style.display = t ? '' : 'none'; });
+    this.set('say', this.note || (this.warn && performance.now() < this.warnTill ? this.warn : '') || (h.active ? HINT[key] : ''), (t) => { this.say.textContent = t; this.say.style.display = t ? '' : 'none'; });
     this.set('locked', h.locked, (v) => this.el.classList.toggle('locked', v));
     this.lever?.style.setProperty('--hold', this.seat.hold || 0);
   }
+  /** A short remark in the hint bar, such as why a tool refused. */
+  hint(text) { this.warn = text; this.warnTill = performance.now() + 2600; this.say.classList.toggle('warn', !!text); if (text) setTimeout(() => this.say.classList.remove('warn'), 2600); }
+  meter(text) { this.set('meter', text, (t) => { this.gauge.textContent = t; }); }
   stamp(html) { this.q('.stampmsg')?.remove(); if (html) { const d = document.createElement('div'); d.className = 'stampmsg'; d.innerHTML = html; this.el.append(d); } this.note = html ? ' ' : ''; }
   remove() { this.el.remove(); }
 }
