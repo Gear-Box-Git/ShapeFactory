@@ -73,15 +73,15 @@ const T = {
     let parts;
     if (m === 'wedge' && r() < 0.85) {
       const P = (w, h, x) => { const a = pair(m, w, h); return a ? a.map((p) => [p, x]) : [[null]]; };
-      if (v === 0) parts = [...P(r.range(0.9, 1.15), r.range(1.25, 1.35), 0), ...(r() < 0.3 ? [[roof(m), 0]] : [[fit(m, r.range(0.95, 1.3), r.range(1, 1.3), 'raw'), 0], [null, 0]])];
+      if (v === 0) parts = [...P(r.range(0.9, 1.15), r.range(1.05, 1.15), 0), ...(r() < 0.3 ? [[roof(m), 0]] : [[fit(m, r.range(0.95, 1.3), r.range(1, 1.3), 'raw'), 0], [null, 0]])];
       if (v === 0 && !parts.at(-1)[0] && parts.at(-2)[0]) { const p = parts.at(-2)[0]; parts.at(-2)[1] = p.w / 2; parts.at(-1)[0] = { ...p, ops: [['turn', 2], ...p.ops] }; parts.at(-1)[1] = -p.w / 2; }
       else if (v === 1) parts = [...P(r.range(2.1, 2.75), r.range(0.8, 1.15), 0), [fit(m, r.range(0.9, 1.35), r.range(0.9, 1.3), 'raw'), -0.7]];
-      else parts = [...P(r.range(0.8, 1.1), r.range(1.3, 1.36), 0), ...P(r.range(2.2, 3.1), r.range(0.5, 0.85), 0)];
+      else parts = [...P(r.range(0.8, 1.1), r.range(1.08, 1.16), 0), ...P(r.range(2.2, 3.1), r.range(0.5, 0.85), 0)];
       if (parts.some((p) => !p[0])) return null;
       return { parts: parts.map(([p, x]) => ({ ...p, x })), welds: parts.slice(1).map((_, i) => [i, i + 1]) };
-    } else if (v === 0) parts = [[fit(m, r.range(0.9, 1.2), r.range(1.25, 1.4), q()), 0], [fit(m, r.range(1.5, 2.4), r.range(0.7, 1.3), q()), 0]];
+    } else if (v === 0) parts = [[fit(m, r.range(0.9, 1.2), r.range(1.05, 1.22), q()), 0], [fit(m, r.range(1.5, 2.6), r.range(0.7, 1.3), q()), 0]];
     else if (v === 1) parts = [[fit(m, r.range(2.1, 2.75), r.range(0.9, 1.2), q()), 0], [fit(m, r.range(0.9, 1.35), r.range(0.8, 1.3), q()), -0.7]];
-    else parts = [[fit(m, r.range(0.8, 1.15), r.range(1.3, 1.4), q()), 0], [fit(m, r.range(2.2, 3.15), r.range(0.5, 0.9), q()), 0]];
+    else parts = [[fit(m, r.range(0.8, 1.15), r.range(1.08, 1.2), q()), 0], [fit(m, r.range(2.2, 3.15), r.range(0.5, 0.9), q()), 0]];
     if (parts.some((p) => !p[0])) return null;
     return { parts: parts.map(([p, x]) => ({ ...p, x })), welds: r() < 0.5 ? [[0, 1]] : [] };
   },

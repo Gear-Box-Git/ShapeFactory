@@ -6,9 +6,9 @@ import { WELD_TIME } from './bench.js';
 import { makeGroup, cloneGroup } from './shapes.js';
 
 export const SKILL = {
-  easy: { name: 'Trainee', pace: 2.7, think: [9, 16], slip: 0.42 },
-  normal: { name: 'Regular', pace: 2.0, think: [6, 12], slip: 0.22 },
-  hard: { name: 'Expert', pace: 1.35, think: [3, 6], slip: 0.07 },
+  easy: { name: 'Trainee', pace: 2.7, think: [9, 16], slip: 0.5 },
+  normal: { name: 'Regular', pace: 2.0, think: [6, 12], slip: 0.32 },
+  hard: { name: 'Expert', pace: 1.35, think: [3, 6], slip: 0.12 },
 };
 
 export class Cpu {
@@ -17,10 +17,14 @@ export class Cpu {
     this.x = 0; this.y = 3.5; this.locked = false; this.done = false; this.active = false;
     this.plan(this.skill.think);
   }
+  get resting() { return !this.steps.length; }
   plan([a, b]) {
     const v = this.bench.site.variant ?? 0;
-    const all = this.moulds.flatMap((m) => RECIPES[`${this.order.id}:${v}:${m}`] || []).sort((p, q) => p.t - q.t);
-    const pick = all[Math.floor(this.rand() ** 1.6 * Math.min(all.length, 9))];
+    // choose a mould first, so opponents do not all have the same idea
+    const options = this.moulds.map((m) => (RECIPES[`${this.order.id}:${v}:${m}`] || []).slice().sort((p, q) => p.t - q.t)).filter((l) => l.length);
+    const quick = options.filter((l) => l[0].t * this.skill.pace < 42);
+    const from = this.rand.pick(quick.length ? quick : options.sort((p, q) => p[0].t - q[0].t).slice(0, 1)) || [];
+    const pick = from[Math.floor(this.rand() ** 1.5 * from.length)];
     this.wait = a + (b - a) * this.rand();
     this.steps = []; this.made = []; this.weldingAt = null;
     if (!pick) return;
@@ -28,14 +32,13 @@ export class Cpu {
     pick.parts.forEach((p, i) => {
       this.steps.push({ do: 'stamp', m: p.m, t: OP_TIME.stamp });
       for (const o of p.ops || []) this.steps.push({ do: 'op', o, t: OP_TIME[o[0]] * (o[0] === 'sq' || o[0] === 'turn' ? o[1] : 1) });
-      const off = (i === slip ? (this.rand() < 0.5 ? -1 : 1) * this.rand.range(0.25, 0.7) : 0) + this.rand.range(-0.03, 0.03);
+      const off = (i === slip ? (this.rand() < 0.5 ? -1 : 1) * this.rand.range(0.35, 0.9) : 0) + this.rand.range(-0.03, 0.03);
       this.steps.push({ do: 'place', x: p.x + off, y: p.y, t: OP_TIME.place, i });
     });
     const forget = slip >= 0 && this.rand() < 0.5;
     if (!forget) for (const w of pick.welds || []) this.steps.push({ do: 'weld', w, t: (WELD_TIME + 0.8) / this.skill.pace });
   }
   update(dt) {
-    const b = this.bench;
     if (this.locked || !this.active) return;
     this.glide(dt);
     if ((this.wait -= dt) > 0) return;
@@ -45,7 +48,6 @@ export class Cpu {
     this.steps.shift();
     this.end(s);
     this.wait = 0.1;
-    void b;
   }
   glide(dt) {
     const t = this.to || [this.bench.site.zone.x0 + 1, 3.4], k = 1 - Math.exp(-dt * 4);
@@ -86,7 +88,7 @@ export class Cpu {
     if (!this.bench.live) { this.done = true; return; } // the game pulls its lever
     // live: if it has not worked after a while, sweep the bench and have another go
     this.idle = (this.idle || 0) + 0.1; this.wait = 0.1;
-    if (this.idle > (this.order.id === 'bridge' ? 12 : 6)) { this.idle = 0; this.bench.clear(); this.plan([1, 3]); }
+    if (this.idle > ({ bridge: 11, rain: 13 }[this.order.id] || 6)) { this.idle = 0; this.bench.clear(); this.plan([1, 3]); }
   }
   /** A welded-together live piece can snap; forget parts that no longer exist. */
   lock() { this.locked = true; this.bench.held = null; this.weldingAt = null; return true; }

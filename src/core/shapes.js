@@ -108,7 +108,20 @@ export function bakeAngle(g) {
   g.a = 0;
 }
 
-export const LIMITS = { long: 4.2, thin: 0.2, depth: 0.42, pieces: 26 };
+/** Outline edges only, without the seams between a piece's own polygons: what other pieces can snap to. */
+export function outline(g) {
+  if (g.outRev === g.rev && g.out) return g.out;
+  const edges = [];
+  for (const p of g.pieces) {
+    const all = p.polys.flatMap((q) => q.map((v, i) => [v, q[(i + 1) % q.length]]));
+    const same = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) < 1e-3;
+    edges.push(...(p.polys.length < 2 ? all : all.filter((e) => !all.some((f) => f !== e && same(e[0], f[1]) && same(e[1], f[0])))));
+  }
+  g.outRev = g.rev; g.out = edges;
+  return edges;
+}
+
+export const LIMITS = { long: 4.2, thin: 0.2, depth: 0.42, deep: 3, pieces: 26 };
 
 /** Pull along one world axis; the other two get thinner. s > 1 stretches, s < 1 squashes. */
 export function deform(g, axis, s, anchor = [0, 0]) {
@@ -128,7 +141,7 @@ export function deformOk(g, axis, s) {
   const w = b.w * (axis === 'x' ? s : t), h = b.h * (axis === 'x' ? t : s);
   if (Math.max(w, h) > LIMITS.long && Math.max(w, h) > Math.max(b.w, b.h)) return false;
   if (Math.min(w, h) < LIMITS.thin && Math.min(w, h) < Math.min(b.w, b.h)) return false;
-  return s < 1 || g.pieces.every((p) => pieceDepth(p) * t >= LIMITS.depth);
+  return g.pieces.every((p) => { const z = pieceDepth(p) * t; return s < 1 ? z <= LIMITS.deep : z >= LIMITS.depth; });
 }
 
 /** Slice a group with the world line n.p = d. Returns the resulting groups, or null if nothing was cut. */

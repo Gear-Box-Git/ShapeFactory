@@ -2,7 +2,7 @@
 // The same code serves people, computer opponents and the order checker.
 import { bounds, insideAny, inside, separation, setSeparation } from './geom.js';
 import {
-  LIMITS, bakeAngle, buildMass, cloneGroup, cutGroup, deform, deformOk, favouriteMould, makeGroup, turnGroup, weldGroups, worldPolys,
+  LIMITS, bakeAngle, buildMass, cloneGroup, cutGroup, deform, deformOk, favouriteMould, makeGroup, outline, turnGroup, weldGroups, worldPolys,
 } from './shapes.js';
 
 const TOUCH = 0.035;      // closer than this counts as touching
@@ -56,6 +56,7 @@ export class Bench {
     this.onEvent('undo');
     return true;
   }
+  nope(why) { this.onEvent('nope', { why }); return false; }
   clear() { this.save(); if (this.live) this.groups.forEach((g) => this.live.remove(g)); this.groups = []; this.held = null; }
 
   // ---- holding and placing ----------------------------------------------
@@ -69,8 +70,8 @@ export class Bench {
     return this.held;
   }
   grab(g, x = g.x, y = g.y) {
-    if (!g || this.held) return false;
-    this.home = this.live ? null : cloneGroup(g);
+    if (!g || this.held || !this.groups.includes(g)) return false;
+    this.home = cloneGroup(g);
     if (!this.live) this.save();
     this.groups.splice(this.groups.indexOf(g), 1);
     this.live?.remove(g);
@@ -91,43 +92,45 @@ export class Bench {
   place() {
     const g = this.held;
     if (!g) return false;
-    if (!this.fit?.ok) { this.onEvent('nope'); return false; }
-    if (!this.fit.touch) this.drop(g);
+    if (!this.fit?.ok) return this.nope('No room there');
+    const fall = this.fall(g);
+    if (!this.fit.touch || fall < 0.7) this.drop(g);
+    const hangs = this.fit.touch && fall >= 0.7;
     if (!this.home && !this.live) this.save();
     this.add(g);
     this.held = null; this.home = null; this.grip = null;
-    this.onEvent('place', { g });
+    this.onEvent('place', { g, hangs });
     return true;
   }
   add(g) { this.groups.push(g); this.live?.add(g); }
   cancelHold(silent) {
     const g = this.held;
     this.held = null; this.grip = null;
-    if (this.home) { this.groups.push(this.home); this.history.pop(); }
+    if (this.home) { this.add(this.home); if (!this.live) this.history.pop(); }
     this.home = null;
     if (g && !silent) this.onEvent('undo');
   }
   /** Throw the held piece (or the one given) back in the bin. */
   bin(g = this.held) {
-    if (!g) return false;
+    if (!g || (g !== this.held && !this.groups.includes(g))) return false;
     if (g === this.held) { this.held = null; this.home = null; this.grip = null; }
     else { this.save(); this.groups.splice(this.groups.indexOf(g), 1); this.live?.remove(g); }
     this.onEvent('bin');
     return true;
   }
   turn(dir = 1, g = this.held) {
-    if (!g) return false;
+    if (!g || (g !== this.held && !this.groups.includes(g))) return false;
     if (g === this.held) {
       const [gx, gy] = this.grip || [0, 0];
       turnGroup(g, dir);
       this.moveHeld(g.x + gx, g.y + gy);
     } else {
       this.save();
-      const b0 = bounds(worldPolys(g));
+      const before = cloneGroup(g), b0 = bounds(worldPolys(g));
       turnGroup(g, dir);
       const b1 = bounds(worldPolys(g));
       g.y += b0.y0 - b1.y0; // keep its feet where they were
-      this.resolve(g);
+      if (!this.resolve(g)) return this.revert(g, before);
     }
     this.onEvent('turn');
     return true;
@@ -156,24 +159,20 @@ export class Bench {
     const free = !near.length || setSeparation(held, near, -SLOP) >= -SLOP;
     const cand = [];
     const push = (dx, dy, bonus) => { const l = Math.hypot(dx, dy); if (l < reach) cand.push([l - bonus, dx, dy]); };
-    for (const H of held) for (const T of near) {
-      for (let i = 0; i < H.length; i++) {
-        const h = H[i], h2 = H[(i + 1) % H.length];
-        for (let j = 0; j < T.length; j++) {
-          const t = T[j], t2 = T[(j + 1) % T.length];
-          push(t[0] - h[0], t[1] - h[1], 0.1);
-          let ex = t2[0] - t[0], ey = t2[1] - t[1]; const tl = Math.hypot(ex, ey) || 1; ex /= tl; ey /= tl;
-          const s = (h[0] - t[0]) * ey - (h[1] - t[1]) * ex;           // distance outside edge t
-          push(-s * ey, s * ex, 0);
-          let fx = h2[0] - h[0], fy = h2[1] - h[1]; const hl = Math.hypot(fx, fy) || 1; fx /= hl; fy /= hl;
-          const q = (t[0] - h[0]) * fy - (t[1] - h[1]) * fx;
-          push(q * fy, -q * fx, 0);
-          if (ex * fx + ey * fy < -0.995 && tl > 0.3 && hl > 0.3) {      // facing edges: also try centring
-            const mx = (t[0] + t2[0] - h[0] - h2[0]) / 2, my = (t[1] + t2[1] - h[1] - h2[1]) / 2;
-            push(mx, my, 0.16);
-          }
-        }
-      }
+    // snap outline to outline; near misses are found by projecting corners onto edges
+    const far = reach + 0.05, lim = [tx + bb.x0 - far, ty + bb.y0 - far, tx + bb.x1 + far, ty + bb.y1 + far];
+    const ca = Math.cos(g.a), sa = Math.sin(g.a);
+    const H = outline(g).map((e) => e.map(([u, v]) => [tx + ca * u - sa * v, ty + sa * u + ca * v]));
+    const T = this.edges(g).filter(([a, b]) => Math.max(a[0], b[0]) > lim[0] && Math.min(a[0], b[0]) < lim[2] && Math.max(a[1], b[1]) > lim[1] && Math.min(a[1], b[1]) < lim[3]);
+    const HL = H.map(unit), TL = T.map(unit);
+    for (let i = 0; i < H.length; i++) for (let j = 0; j < T.length; j++) {
+      const [h, h2] = H[i], [t, t2] = T[j], [fx, fy, hl] = HL[i], [ex, ey, tl] = TL[j];
+      push(t[0] - h[0], t[1] - h[1], T[j].piece ? 0.28 : 0.1); // corners of another piece pull hardest
+      const s = (h[0] - t[0]) * ey - (h[1] - t[1]) * ex;               // distance outside edge t
+      push(-s * ey, s * ex, 0);
+      const q = (t[0] - h[0]) * fy - (t[1] - h[1]) * fx;
+      push(q * fy, -q * fx, 0);
+      if (ex * fx + ey * fy < -0.995 && tl > 0.3 && hl > 0.3) push((t[0] + t2[0] - h[0] - h2[0]) / 2, (t[1] + t2[1] - h[1] - h2[1]) / 2, 0.16); // facing edges: also try centring
     }
     cand.sort((a, b) => a[0] - b[0]);
     const z = this.site.zone;
@@ -182,7 +181,7 @@ export class Bench {
       if (last && Math.abs(last[0] - dx) < 1e-4 && Math.abs(last[1] - dy) < 1e-4) continue;
       last = [dx, dy];
       if (tx + dx + bb.x0 < z.x0 - 0.02 || tx + dx + bb.x1 > z.x1 + 0.02 || ty + dy + bb.y1 > z.y1 + 0.02) continue;
-      if (++tries > 90) break;
+      if (++tries > 60) break;
       const moved = held.map((p) => p.map(([u, v]) => [u + dx, v + dy]));
       const sep = setSeparation(moved, near, -SLOP);
       if (sep >= -SLOP && sep < TOUCH) return { x: tx + dx, y: ty + dy, ok: true, touch: true };
@@ -196,6 +195,20 @@ export class Bench {
     }
     return { x: tx, y: ty, ok: false, touch: false };
   }
+
+  /** Outline edges of everything a piece could snap to. */
+  edges(skip) {
+    const out = [];
+    const polys = this.live ? [...this.site.solids, ...this.live.blockers()] : this.site.solids;
+    for (const p of polys) for (let i = 0; i < p.length; i++) out.push([p[i], p[(i + 1) % p.length]]);
+    for (const g of this.groups) if (g !== skip) {
+      const c = Math.cos(g.a), s = Math.sin(g.a);
+      for (const e of outline(g)) { const w = e.map(([u, v]) => [g.x + c * u - s * v, g.y + s * u + c * v]); w.piece = true; out.push(w); }
+    }
+    return out;
+  }
+  /** How far a piece would fall if let go here. */
+  fall(g) { const y = g.y; this.drop(g); const d = y - g.y; g.y = y; return d; }
 
   drop(g) {
     const obs = this.obstacles(g);
@@ -216,11 +229,14 @@ export class Bench {
     const inZone = b.x0 >= z.x0 - 0.02 && b.x1 <= z.x1 + 0.02 && b.y1 <= z.y1 + 0.02;
     if (!inZone || setSeparation(worldPolys(g), obs, -SLOP) < -SLOP) {
       const s = this.snap(g, g.x, g.y);
+      if (!s.ok) return false;
       g.x = s.x; g.y = s.y;
-      if (!s.touch) this.drop(g);
     }
+    if (this.fall(g) < 0.7) this.drop(g);
     this.changed(g);
+    return true;
   }
+  revert(g, before) { this.copyInto(g, before); this.history.pop(); return this.nope('No room to do that here'); }
   changed(g) { if (this.live && g !== this.held) { this.live.remove(g); this.live.add(g); } }
 
   // ---- stretch -----------------------------------------------------------
@@ -238,7 +254,7 @@ export class Bench {
     if (!P.axis && Math.max(Math.abs(dx), Math.abs(dy)) > 0.18) { P.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'; }
     if (!P.axis) return;
     const b = bounds(worldPolys(P.base));
-    const pull = P.axis === 'x' ? Math.abs(dx) * 2 : Math.abs(dy) * 1.3;
+    const pull = P.axis === 'x' ? Math.abs(dx) * 2 : Math.abs(dy);
     const want = 1 + pull / (P.axis === 'x' ? b.w : b.h);
     const dir = Math.sign(P.axis === 'x' ? dx : dy);
     const r = this.fitStretch(P.base, P.axis, want, dir);
@@ -249,7 +265,7 @@ export class Bench {
   endStretch() {
     const P = this.pull; this.pull = null;
     if (!P) return false;
-    if (P.s < 1.02) { this.copyInto(P.g, P.base); this.history.pop(); this.live?.add(P.g); return false; }
+    if (P.s < 1.02) { this.copyInto(P.g, P.base); this.history.pop(); this.live?.add(P.g); if (P.axis) this.nope('That is as thin as it goes'); return false; }
     this.live?.add(P.g);
     this.onEvent('stretched');
     return true;
@@ -276,7 +292,13 @@ export class Bench {
           ok = { g: c, s, shift: (good.shift || 0) + k * (s - good.s) * L }; break;
         }
       }
-      if (!ok) { stopped = true; break; }
+      if (!ok) {
+        stopped = true;
+        // ease back from whatever stopped it, so a slab is a snug fit and not a wedge under pressure
+        const back = good.s - 0.05 / L;
+        if (back > 1 && deformOk(base, axis, s)) { const c = cloneGroup(base); deform(c, axis, back, axis === 'x' ? [0, -1] : [0, dir < 0 ? 1 : -1]); if (axis === 'x') c.x += good.shift || 0; good = { g: c, s: back }; }
+        break;
+      }
       good = ok;
       if (s >= want) break;
     }
@@ -290,14 +312,14 @@ export class Bench {
 
   // ---- squash ------------------------------------------------------------
   squash(g) {
-    if (!g || !deformOk(g, 'y', PRESS)) { this.onEvent('nope'); return false; }
+    if (!g || !deformOk(g, 'y', PRESS)) return this.nope('That is as flat as it goes');
     this.save();
     const L = bounds(worldPolys(g)).w, obs = this.obstacles(g);
     const base = cloneGroup(g);
     deform(g, 'y', PRESS, [0, -1]);
     const x = g.x, grow = L * (1 / Math.sqrt(PRESS) - 1) / 2;
     for (const k of [0, 1, -1]) { g.x = x + k * grow; if (setSeparation(worldPolys(g), obs, -SLOP) >= -SLOP) break; g.x = x; }
-    this.resolve(g);
+    if (!this.resolve(g)) return this.revert(g, base);
     this.onEvent('squash', { g, base });
     return true;
   }
@@ -309,7 +331,8 @@ export class Bench {
     if (this.pieceCount() >= LIMITS.pieces) { this.onEvent('full'); return null; }
     const nx = -Math.sin(angle), ny = Math.cos(angle);
     const parts = cutGroup(g, nx, ny, nx * x + ny * y);
-    if (!parts) { this.onEvent('nope'); return null; }
+    if (!parts) { this.nope('Nothing to cut there'); return null; }
+    if (this.pieceCount() - g.pieces.length + parts.reduce((n, p) => n + p.pieces.length, 0) > LIMITS.pieces) { this.onEvent('full'); return null; }
     this.save();
     this.groups.splice(this.groups.indexOf(g), 1);
     this.live?.remove(g);
@@ -322,10 +345,11 @@ export class Bench {
   /** The joint nearest to a point: two touching groups and where they meet. */
   joint(x, y) {
     let best = null, d = 1.1;
-    const W = this.groups.map((g) => worldPolys(g));
+    const W = this.groups.map((g) => worldPolys(g)), B = W.map((w) => bounds(w));
     for (let i = 0; i < W.length; i++) for (let j = i + 1; j < W.length; j++) {
+      if (!close(B[i], B[j], 0.06)) continue;
       for (const p of W[i]) for (const q of W[j]) {
-        if (separation(p, q) > TOUCH + 0.015) continue;
+        if (!close(bounds([p]), bounds([q]), 0.06) || separation(p, q) > TOUCH + 0.015) continue;
         const pts = [...p.filter((v) => inside(q, v[0], v[1], 0.06)), ...q.filter((v) => inside(p, v[0], v[1], 0.06))];
         if (!pts.length) continue;
         const cx = pts.reduce((s, v) => s + v[0], 0) / pts.length, cy = pts.reduce((s, v) => s + v[1], 0) / pts.length;
@@ -349,3 +373,5 @@ export class Bench {
   contains(g, x, y) { return insideAny(worldPolys(g), x, y, 0.02); }
 }
 let revs = 1e6;
+const close = (a, b, d) => a.x0 < b.x1 + d && b.x0 < a.x1 + d && a.y0 < b.y1 + d && b.y0 < a.y1 + d;
+const unit = ([a, b]) => { const x = b[0] - a[0], y = b[1] - a[1], l = Math.hypot(x, y) || 1; return [x / l, y / l, l]; };
