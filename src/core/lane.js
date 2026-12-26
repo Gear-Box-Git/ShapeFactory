@@ -43,6 +43,7 @@ export class Lane {
     body.weak = weakSpot(g);
     this.bodies.set(g, body);
     this.groups.push(g);
+    this.lastAdd = this.t;
     return body;
   }
   remove(g) {
@@ -88,6 +89,7 @@ export class Lane {
     for (const [g, b] of this.bodies) { const p = b.getPosition(); g.x = p.x; g.y = p.y; g.a = b.getAngle(); }
     for (const a of this.actors) if (a.body) sync(a, a.body);
     this.strain();
+    if (this.live) for (const g of this.groups.slice()) if (g.y < -5) { this.remove(g); this.onSplit?.(g, []); }
   }
   finish(pass, why) { if (!this.result) { this.result = { pass, why, t: this.t }; this.events.push({ type: pass ? 'pass' : 'fail', why }); } }
 

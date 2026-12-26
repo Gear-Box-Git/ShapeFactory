@@ -26,23 +26,23 @@ function truck(lane, x) {
 const bridge = {
   id: 'bridge', name: 'Bridge the gap', text: 'Get the truck to the other side',
   tip: 'A slab, an arch or a row of supports. Long thin slabs snap in the middle.',
-  liveText: 'A new truck sets off every few seconds',
+  liveText: 'Your truck sets off when you stop building',
   view: 'lanes', cam: { y: 1.9, w: 10.6, h: 5.4 }, live: true, limit: 11,
   site: () => ({
     solids: [rect(-7, 0, -2, ROAD), rect(2, 0, 7, ROAD), rect(-2.1, -0.6, 2.1, 0), rect(-2, 1.2, -1.62, 1.48), rect(1.62, 1.2, 2, 1.48)],
     zone: { x0: -3, x1: 3.2, y0: 0, y1: 5 }, ghost: null,
   }),
-  start(l) { if (!l.live) l.data.truck = truck(l, -4.5); else l.data.next = 9; },
+  start(l) { if (!l.live) l.data.truck = truck(l, -4.5); else l.data.next = 6; },
   step(l) {
     if (l.live && !l.result) {
       const d = l.data;
-      if (d.truck && (d.truck.x > 5.6 || d.truck.y < 1 || l.t - d.sent > 8)) { this.removeTruck(l); d.next = l.t + 2; }
-      if (!d.truck && l.t > d.next) { d.truck = truck(l, -4.7); d.sent = l.t; l.events.push({ type: 'horn' }); }
+      if (d.truck && (d.truck.x > 5.6 || d.truck.y < 1 || l.t - d.sent > 8)) { this.removeTruck(l); d.next = l.t + 1.5; }
+      if (!d.truck && l.t > d.next && !l.busy && l.groups.length && l.t > (l.lastAdd || 0) + 2.5) { d.truck = truck(l, -4.7); d.sent = l.t; l.events.push({ type: 'horn' }); }
     }
     const t = l.data.truck;
     if (!t) return;
     const flat = Math.cos(t.a) > 0.5;
-    if (t.x > 2.75 && t.y > ROAD + 0.4 && flat) l.finish(true, 'Made it across');
+    if (t.x > 2.75 && t.y > ROAD + 0.4 && flat) { l.finish(true, 'Made it across'); for (const w of t.wheels) { w.joint.setMotorSpeed(0); w.body.setAngularDamping(12); } }
     if (l.live) return;
     if (t.y < ROAD - 0.35) l.finish(false, 'Fell in');
     else if (!flat && l.t > 1) l.finish(false, 'Tipped over');
@@ -244,7 +244,9 @@ const rain = {
     let kept = 0;
     for (let i = d.marbles.length - 1; i >= 0; i--) {
       const m = d.marbles[i], p = m.body.getPosition();
-      if (p.y < -2.5) { l.world.destroyBody(m.body); d.marbles.splice(i, 1); l.actors.splice(l.actors.indexOf(m), 1); continue; }
+      // live: marbles that land on the bare stand pop, or they would act as ball bearings under the build
+      if (l.live && p.y < 0.66 && p.y > 0.4) m.low = (m.low || 0) + dt; else m.low = 0;
+      if (p.y < -2.5 || m.low > 0.35) { l.world.destroyBody(m.body); d.marbles.splice(i, 1); l.actors.splice(l.actors.indexOf(m), 1); continue; }
       if (p.y > 0.7 && m.body.getLinearVelocity().length() < 1.2) kept++;
     }
     d.cloud.count = kept;
