@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Shape Factory sound board</title>
+<style>
+  body { font: 16px/1.4 system-ui, sans-serif; background: #0b6466; color: #fff; margin: 0; padding: 24px; max-width: 1000px }
+  h1 { margin: 0 0 4px } h2 { font-size: 17px; margin: 24px 0 8px }
+  .row { display: flex; flex-wrap: wrap; gap: 8px }
+  button { font: 600 15px system-ui, sans-serif; border: 0; border-radius: 10px; padding: 10px 14px; background: #ffc21a; color: #14213d; cursor: pointer }
+  button:active { transform: translateY(2px) }
+  button[aria-pressed=true] { background: #e8412f; color: #fff }
+  label { display: inline-flex; align-items: center; gap: 8px; margin-right: 18px }
+</style>
+<h1>Sound board</h1>
+<div>Click anything to start the audio.</div>
+<h2>Controls</h2>
+<div>
+  <label>Volume of sound <input id="v" type="range" min="0" max="1" step=".05" value="1"></label>
+  <label>Pitch <input id="pitch" type="range" min=".5" max="2" step=".05" value="1"></label>
+  <label>Pan <input id="pan" type="range" min="-1" max="1" step=".1" value="0"></label><br>
+  <label>Music <input id="mv" type="range" min="0" max="1" step=".05" value="1"></label>
+  <label>Effects <input id="sv" type="range" min="0" max="1" step=".05" value="1"></label>
+  <label>Muted <input id="mute" type="checkbox"></label>
+</div>
+<h2>Music</h2>
+<div class="row" id="tracks"></div>
+<p><label>Intensity <input id="int" type="range" min="0" max="1" step=".01" value="0"></label></p>
+<h2>Loops</h2><div class="row" id="loops"></div>
+<h2>One-shots</h2><div class="row" id="sounds"></div>
+<h2>Sequences</h2><div class="row" id="seqs"></div>
+<script type="module">
+import { createAudio, SOUND_NAMES, LOOP_NAMES, TRACK_NAMES } from '../src/audio.js';
+const $ = (id) => document.getElementById(id), num = (id) => Number($(id).value);
+const audio = (window.audio = createAudio());
+addEventListener('pointerdown', () => audio.unlock(), true);
+addEventListener('keydown', () => audio.unlock(), true);
+
+const add = (row, text, fn) => {
+  const b = document.createElement('button');
+  b.textContent = text;
+  b.onclick = () => fn(b);
+  $(row).append(b);
+  return b;
+};
+for (const n of SOUND_NAMES) add('sounds', n, () => audio.play(n, { v: num('v'), pitch: num('pitch'), pan: num('pan') }));
+for (const n of LOOP_NAMES) add('loops', n, (b) => {
+  const on = b.ariaPressed !== 'true';
+  b.ariaPressed = String(on);
+  audio.loop(n, on);
+});
+let current = null;
+const tracks = TRACK_NAMES.map((n) => add('tracks', n, () => {
+  current = current === n ? null : n;
+  for (const b of tracks) b.ariaPressed = String(b.textContent === current);
+  audio.music(current, { intensity: num('int') });
+}));
+$('int').oninput = () => audio.music(current, { intensity: num('int') });
+$('mv').oninput = () => audio.setMusicVolume(num('mv'));
+$('sv').oninput = () => audio.setSfxVolume(num('sv'));
+$('mute').onchange = () => audio.setMuted($('mute').checked);
+
+const every = (n, ms, fn) => { for (let i = 0; i < n; i++) setTimeout(() => fn(i), i * ms); };
+add('seqs', 'stretch then twang', () => { every(14, 70, (i) => audio.play('stretch', { pitch: 1 + i * 0.07 })); setTimeout(() => audio.play('stretched'), 1000); });
+add('seqs', 'points counting up', () => every(8, 110, (i) => audio.play('point', { pitch: 2 ** (i / 12) })));
+add('seqs', 'tower collapse', () => every(120, 12, (i) => audio.play('knock', { v: Math.random() ** 2, pan: Math.random() * 2 - 1, pitch: 0.8 + Math.random() * 0.5 })));
+add('seqs', 'last ten seconds', () => every(10, 1000, (i) => audio.play('tock10', { pitch: 1 + i * 0.03 })));
+</script>
+</html>
