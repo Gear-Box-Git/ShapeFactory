@@ -18,6 +18,9 @@ export const SOLO_KEYS = {
   KeyR: ['turn'], KeyE: ['turn'], KeyQ: ['turn', -1], KeyZ: ['undo'], KeyX: ['bin'], Delete: ['bin'], Backspace: ['bin'],
 };
 
+/** Gamepads can be blocked in embedded pages, and then asking for them throws. */
+const gamepads = () => { try { return navigator.getGamepads?.() || []; } catch { return []; } };
+
 export class Input {
   constructor() {
     this.keys = new Set(); this.pads = {}; this.handlers = [];
@@ -35,11 +38,9 @@ export class Input {
     if (a[0] !== 'key') return;
     for (const id of ['keysA', 'keysB']) { const act = DEVICES[id].act[a[1]]; if (act) for (const h of this.handlers) h('act', id, act, a[2]); }
   }
-  connected(i) { return !!(navigator.getGamepads?.()[i]); }
+  connected(i) { return !!gamepads()[i]; }
   poll() {
-    let pads = [];
-    try { pads = navigator.getGamepads?.() || []; } catch { /* blocked in some frames */ }
-    for (const p of pads) {
+    for (const p of gamepads()) {
       if (!p) continue;
       const was = this.pads[p.index] || [];
       const now = p.buttons.map((b) => b.pressed);
@@ -52,7 +53,7 @@ export class Input {
     const d = DEVICES[device];
     if (d.move) { const k = (c) => (this.keys.has(c) ? 1 : 0); let x = k(d.move[3]) - k(d.move[1]), y = k(d.move[2]) - k(d.move[0]); if (x && y) { x *= 0.71; y *= 0.71; } return [x, y]; }
     if (d.pad !== undefined) {
-      const p = navigator.getGamepads?.()[d.pad]; if (!p) return [0, 0];
+      const p = gamepads()[d.pad]; if (!p) return [0, 0];
       const b = (i) => (p.buttons[i]?.pressed ? 1 : 0), z = (v) => (Math.abs(v) < 0.18 ? 0 : v * Math.abs(v));
       return [z(p.axes[0] || 0) + b(15) - b(14), z(p.axes[1] || 0) + b(13) - b(12)];
     }
