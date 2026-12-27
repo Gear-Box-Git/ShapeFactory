@@ -9,7 +9,9 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "node --test tests/*.test.mjs",
-    "solve": "node tools/solve.mjs"
+    "solve": "node tools/solve.mjs",
+    "desktop": "electron .",
+    "dist:win": "vite build && electron-builder --win --x64 --publish never"
   },
   "dependencies": {
     "@fontsource/lilita-one": "^6.0.0",
@@ -18,7 +20,38 @@
     "three": "^0.188.0"
   },
   "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "vite": "^8.4.6",
     "vite-plugin-singlefile": "^2.3.4"
+  },
+  "main": "desktop/main.cjs",
+  "author": "Gear Box",
+  "build": {
+    "appId": "com.gearbox.shapefactory",
+    "productName": "The Shape Factory",
+    "files": [
+      "dist/index.html",
+      "desktop/main.cjs",
+      "desktop/icon.png",
+      "!node_modules"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "electronLanguages": [
+      "en-US"
+    ],
+    "win": {
+      "target": [
+        "portable",
+        "zip"
+      ],
+      "icon": "desktop/icon.png",
+      "artifactName": "The-Shape-Factory-Windows.${ext}"
+    },
+    "portable": {
+      "artifactName": "The-Shape-Factory.exe"
+    }
   }
 }
