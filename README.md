@@ -8,6 +8,12 @@ A party building race for 2 to 4 players on one screen, or one player against co
     npm run dev        # play while developing
     npm run build      # makes dist/index.html, one file that runs anywhere
 
+### Windows app
+
+    npm run dist:win   # makes release/The-Shape-Factory.exe and release/The-Shape-Factory-Windows.zip
+
+The .exe runs on its own. For the .zip, extract everything first, then open `The Shape Factory.exe`. F11 switches full screen. Neither is code-signed, so Windows may warn on first run.
+
 ## Controls
 
 | | Move | Grab, use | Mould | Tool | Turn | Undo | Lever |
